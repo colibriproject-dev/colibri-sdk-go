@@ -10,7 +10,7 @@ import (
 	"go.nhat.io/otelsql"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 // otelsql (v0.16) emits pre-stable db conventions (db.statement, db.operation = driver
