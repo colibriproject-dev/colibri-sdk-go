@@ -33,7 +33,7 @@ func (p *Producer) Publish(ctx context.Context, action string, message any) erro
 		correlationID = uuid.New().String()
 	}
 
-	txn, _ := monitoring.StartTransaction(ctx, messagingProducerTransaction, colibrimonitoringbase.SpanKindProducer)
+	txn, txnCtx := monitoring.StartTransaction(ctx, messagingProducerTransaction, colibrimonitoringbase.SpanKindProducer)
 	monitoring.AddTransactionAttribute(txn, "topic", p.topic)
 	monitoring.AddTransactionAttribute(txn, "correlationId", correlationID.(string))
 	monitoring.AddTransactionAttribute(txn, "action", action)
@@ -46,6 +46,7 @@ func (p *Producer) Publish(ctx context.Context, action string, message any) erro
 		Message:       message,
 		AuthContext:   security.GetAuthenticationContext(ctx),
 		CorrelationID: correlationID.(string),
+		TraceContext:  injectTraceContext(txnCtx),
 	}
 
 	system, _ := brokerSystems()
