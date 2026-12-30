@@ -19,6 +19,7 @@ type ProviderMessage struct {
 	Message         any                             `json:"message"`
 	AuthContext     *security.AuthenticationContext `json:"authenticationContext"`
 	CorrelationID   string                          `json:"correlationId,omitempty"`
+	TraceContext    map[string]string               `json:"traceContext,omitempty"`
 	n               any
 	attributes      map[string]string
 	deliveryAttempt *int

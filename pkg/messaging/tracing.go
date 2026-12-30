@@ -1,8 +1,12 @@
 package messaging
 
 import (
+	"context"
+
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/config"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/monitoring"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // OpenTelemetry messaging semantic conventions. Backends name producer and consumer
@@ -61,4 +65,22 @@ func addMessagingAttributes(txn any, system, destination, operationType, operati
 	monitoring.AddTransactionAttribute(txn, attrMessagingOperationName, operationName)
 	monitoring.AddTransactionAttribute(txn, attrMessagingOperationLegacy, operationName)
 	monitoring.AddTransactionAttribute(txn, attrMessagingMessageID, messageID)
+}
+
+// injectTraceContext returns the trace context of ctx in the format of the global
+// propagator, or nil when there is none to propagate.
+func injectTraceContext(ctx context.Context) map[string]string {
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	if len(carrier) == 0 {
+		return nil
+	}
+
+	return carrier
+}
+
+// extractTraceContext returns ctx with the trace context received in a message as the remote
+// parent. Without a valid one ctx is returned as is, and the consumer starts its own trace.
+func extractTraceContext(ctx context.Context, traceContext map[string]string) context.Context {
+	return otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier(traceContext))
 }

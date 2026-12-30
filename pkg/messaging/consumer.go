@@ -178,6 +178,7 @@ func (c *consumer) listen(ch chan *ProviderMessage) {
 
 func processMessage(c *consumer, msg *ProviderMessage) {
 	ctxRoot := context.WithValue(context.Background(), logging.CorrelationIDParam, msg.CorrelationID)
+	ctxRoot = extractTraceContext(ctxRoot, msg.TraceContext)
 
 	txn, ctx := monitoring.StartTransaction(ctxRoot, fmt.Sprintf(messagingConsumerTransaction, c.queue), colibrimonitoringbase.SpanKindConsumer)
 	monitoring.AddTransactionAttribute(txn, logging.CorrelationIDParam, msg.CorrelationID)

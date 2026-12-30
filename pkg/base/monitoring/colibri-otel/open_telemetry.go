@@ -412,7 +412,7 @@ func (m *MonitoringOpenTelemetry) NoticeError(transaction any, err error) {
 
 func (m *MonitoringOpenTelemetry) GetSQLDBDriverName() string {
 	driverName, err := otelsql.Register("postgres",
-		append(sqlDriverOptions(os.Getenv(config.SQL_DB_NAME)),
+		append(sqlDriverOptions(),
 			otelsql.WithMeterProvider(m.sqlMeterProvider()),
 		)...,
 	)
@@ -423,7 +423,9 @@ func (m *MonitoringOpenTelemetry) GetSQLDBDriverName() string {
 }
 
 // sqlDriverOptions returns the otelsql options for the postgres driver, except the meter provider.
-func sqlDriverOptions(dbName string) []otelsql.DriverOption {
+func sqlDriverOptions() []otelsql.DriverOption {
+	dbName := config.SQL_DB_NAME
+
 	return []otelsql.DriverOption{
 		otelsql.AllowRoot(),
 		otelsql.TraceQuery(sqlQueryTracer(dbName)),

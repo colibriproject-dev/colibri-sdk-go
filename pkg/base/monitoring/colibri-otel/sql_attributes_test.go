@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.nhat.io/otelsql"
@@ -103,9 +104,14 @@ func TestSQLDriverSpans(t *testing.T) {
 	)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
+	// the options read the database name from the loaded config
+	previousDBName := config.SQL_DB_NAME
+	t.Cleanup(func() { config.SQL_DB_NAME = previousDBName })
+	config.SQL_DB_NAME = "db_test"
+
 	sql.Register("colibri-fake-sql", fakeDriver{})
 	driverName, err := otelsql.Register("colibri-fake-sql",
-		append(sqlDriverOptions("localoop"), otelsql.WithTracerProvider(tp))...,
+		append(sqlDriverOptions(), otelsql.WithTracerProvider(tp))...,
 	)
 	require.NoError(t, err)
 
@@ -139,7 +145,7 @@ func TestSQLDriverSpans(t *testing.T) {
 	query := spans["sql:query SELECT plans"]
 	require.NotNil(t, query, "spans: %v", slices.Collect(maps.Keys(spans)))
 	assert.Equal(t, "SELECT id FROM plans WHERE active = $1", query[semconv.DBQueryTextKey].AsString())
-	assert.Equal(t, "localoop", query[semconv.DBNamespaceKey].AsString())
+	assert.Equal(t, "db_test", query[semconv.DBNamespaceKey].AsString())
 	assert.Equal(t, "postgresql", query[semconv.DBSystemNameKey].AsString())
 	assert.NotContains(t, query, attribute.Key("db.statement"))
 
