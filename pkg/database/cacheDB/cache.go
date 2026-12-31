@@ -2,6 +2,7 @@ package cacheDB
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,10 @@ const (
 // context does not identify the tenant or user. The cache is neither read nor changed.
 var ErrScopeWithoutIdentity = errors.New("cache scope without the tenant or user in the context")
 
+// ErrRequestRequired is returned by a cache created with PerRequest when the operation does not
+// identify the request, see WithRequest. The cache is neither read nor changed.
+var ErrRequestRequired = errors.New("cache per request without the request")
+
 // scope defines who shares an entry of the cache.
 type scope uint8
 
@@ -33,9 +38,11 @@ const (
 
 // Cache struct
 type Cache[T any] struct {
-	name  string
-	ttl   time.Duration
-	scope scope
+	name       string
+	ttl        time.Duration
+	scope      scope
+	perRequest bool
+	request    string // hash of the request, empty until WithRequest
 }
 
 // NewCache creates a new pointer to Cache struct.
@@ -44,7 +51,7 @@ type Cache[T any] struct {
 // - name: a string representing the name of the cache.
 // - ttl: a time.Duration representing the time to live for the cache items.
 // Returns a pointer to Cache[T]. Its entry is shared by all tenants and users, see PerTenant and
-// PerUser to separate them.
+// PerUser to separate them, and by all requests, see PerRequest.
 func NewCache[T any](name string, ttl time.Duration) *Cache[T] {
 	return &Cache[T]{name: name, ttl: ttl}
 }
@@ -71,6 +78,50 @@ func (c *Cache[T]) withScope(scope scope) *Cache[T] {
 	scoped.scope = scope
 
 	return &scoped
+}
+
+// PerRequest returns a copy of the cache with one entry for each request, so that it can be used
+// for several of them. It can be combined with PerTenant and PerUser.
+//
+// The REST client identifies the request by itself, and restclient.Request.DelCache removes its
+// entry. In direct use, choose the entry with WithRequest: without it, the operations return
+// ErrRequestRequired. A sqlDB cached query does not identify itself, so it never uses this cache.
+func (c *Cache[T]) PerRequest() *Cache[T] {
+	separated := *c
+	separated.perRequest = true
+
+	return &separated
+}
+
+// IsPerRequest tells whether the cache has one entry for each request.
+func (c *Cache[T]) IsPerRequest() bool {
+	return c.perRequest
+}
+
+// WithRequest returns a copy of the cache, PerRequest included, for the entry of one request.
+//
+// parts: everything that identifies the request, in a fixed order. Only their hash is in the
+// key, so they are not readable in the cache database. Without any part, the request is missing.
+func (c *Cache[T]) WithRequest(parts ...string) *Cache[T] {
+	identified := c.PerRequest()
+	identified.request = hashParts(parts)
+
+	return identified
+}
+
+// hashParts returns the SHA-256 of the parts, or an empty string if there are none. Each part is
+// preceded by its length, so that moving text from one to another changes the hash.
+func hashParts(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+
+	hash := sha256.New()
+	for _, part := range parts {
+		_, _ = fmt.Fprintf(hash, "%d:%s", len(part), part)
+	}
+
+	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
 // Many retrieves multiple items of type T from the cache.
@@ -177,12 +228,29 @@ func (c *Cache[T]) getNamePrefixed() string {
 	return fmt.Sprintf("%s::%s", config.APP_NAME, c.name)
 }
 
-// getKey returns the key of the entry, which includes the tenant and user required by the scope.
+// getKey returns the key of the entry, which includes the tenant and user required by the scope
+// and the hash of the request, if the cache is per request.
+//
+// Returns ErrScopeWithoutIdentity or ErrRequestRequired if any of them is missing.
+func (c *Cache[T]) getKey(ctx context.Context) (string, error) {
+	key, err := c.getScopedKey(ctx)
+	if err != nil || !c.perRequest {
+		return key, err
+	}
+
+	if c.request == "" {
+		return "", ErrRequestRequired
+	}
+
+	return fmt.Sprintf("%s::request:%s", key, c.request), nil
+}
+
+// getScopedKey returns the key with the tenant and user required by the scope.
 //
 // The ids are escaped, so that they cannot contain the separator and different tenants and users
 // never have the same key.
 // Returns ErrScopeWithoutIdentity if the context does not have the id that the scope requires.
-func (c *Cache[T]) getKey(ctx context.Context) (string, error) {
+func (c *Cache[T]) getScopedKey(ctx context.Context) (string, error) {
 	if c.scope == scopeShared {
 		return c.getNamePrefixed(), nil
 	}

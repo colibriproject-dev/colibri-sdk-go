@@ -144,6 +144,38 @@ This works for direct use, for `sqlDB.NewCachedQuery` and for `Request.Cache` of
   `cacheDB.ErrScopeWithoutIdentity`, while the REST client and the cached queries go to the
   source without using the cache.
 
+### Cache per request
+
+The entry of a cache is also shared by every request that uses it, even with another path. To use
+one cache for several requests of the REST client, create it with `PerRequest`, alone or with a
+scope:
+
+```go
+cache := cacheDB.NewCache[Course]("courses", time.Hour).PerTenant().PerRequest()
+
+request := restclient.Request[Course, any]{
+	Ctx: ctx, Client: client, HttpMethod: http.MethodGet, Path: "/courses/1", Cache: cache,
+}
+response := request.Call()
+err := request.DelCache() // removes only the entry of this request
+```
+
+- **Key**: the method, `BaseURL`, path, query and body, stored as a SHA-256 hash. The query is
+  compared as written: `?a=1&b=2` and `?b=2&a=1` have different entries.
+- **Headers** are not part of the key. If the response depends on one, such as `Accept-Language`
+  or `Authorization`, use caches with different names.
+- **Methods**: any method can be answered by the cache. A `POST` or `DELETE` found in it is
+  **not sent**, so set `Cache` only where that is intended, such as a token request.
+- **Status**: a response from the cache, with or without `PerRequest`, has status **304**, not the
+  original one. Check it with `HasError()` or `HasSuccess()`: comparing with 200, or using
+  `IsSuccessfulResponse()`, treats it as a failure, with a nil `Error()`.
+- **Multipart** requests are always sent, without using the cache.
+- **Invalidation**: `Request.DelCache` removes the entry of an equal request. There is no way to
+  remove the entries of all requests at once: they expire with the TTL.
+- **Direct use**: `One`, `Many`, `Set` and `Del` return `cacheDB.ErrRequestRequired`, unless the
+  entry is chosen with `cache.WithRequest(parts...)`.
+- **`sqlDB.NewCachedQuery`** does not support it: the query always goes to the database.
+
 ## REST client retries
 
 `RestClientConfig.Retries` sets how many extra attempts a failed call gets, and

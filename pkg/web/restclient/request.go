@@ -25,6 +25,7 @@ const (
 	requestCtxIsEmpty    string = "context is empty"
 	requestClientIsEmpty string = "client is empty"
 	requestMethodIsEmpty string = "http method is empty"
+	requestCacheIsEmpty  string = "cache is empty"
 	retriesWarnMsg       string = "[%dx] call to the url '%s'. status code = %d | general error: %v | response error: %v"
 )
 
@@ -71,8 +72,10 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err)
 	}
 
-	if rc.hasCache() {
-		data, _ := rc.Cache.One(contextWithSentIDs(rc.Ctx, rc.Headers))
+	// an error only means that the entry cannot be identified: the request goes without cache
+	cache, _ := rc.entryCache()
+	if cache != nil {
+		data, _ := cache.One(contextWithSentIDs(rc.Ctx, rc.Headers))
 		if data != nil {
 			return newResponseData[T, E](http.StatusNotModified, nil, data, nil, nil)
 		}
@@ -83,8 +86,8 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 		var retryable bool
 		response, retryable = rc.execute()
 		if response.HasSuccess() {
-			if rc.hasCache() {
-				rc.Cache.Set(contextWithSentIDs(rc.Ctx, rc.Headers), response.SuccessBody())
+			if cache != nil {
+				cache.Set(contextWithSentIDs(rc.Ctx, rc.Headers), response.SuccessBody())
 			}
 			break
 		}
@@ -101,6 +104,56 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 	}
 
 	return
+}
+
+// DelCache removes the response of this request from its cache.
+//
+// The request must be equal to the one of Call: with a cache created with PerRequest, the entry is
+// found by the method, URL and body, and with PerTenant or PerUser, by the tenant or user too.
+// Returns an error if there is no cache or if the entry cannot be identified, which is always the
+// case of a multipart request with PerRequest.
+func (rc Request[T, E]) DelCache() error {
+	if err := rc.validate(); err != nil {
+		return err
+	}
+
+	if !rc.hasCache() {
+		return errors.New(requestCacheIsEmpty)
+	}
+
+	cache, err := rc.entryCache()
+	if err != nil {
+		return err
+	}
+
+	return cache.Del(contextWithSentIDs(rc.Ctx, rc.Headers))
+}
+
+// entryCache returns the cache for the entry of this request, or nil if it has no cache.
+//
+// Returns an error if the cache is per request and the request cannot be identified: the body is
+// invalid, or it is multipart, whose files would be consumed before being sent.
+func (rc *Request[T, E]) entryCache() (*cacheDB.Cache[T], error) {
+	if !rc.hasCache() || !rc.Cache.IsPerRequest() {
+		return rc.Cache, nil
+	}
+
+	if len(rc.MultipartFields) > 0 {
+		return nil, cacheDB.ErrRequestRequired
+	}
+
+	var body []byte
+	reader, err := rc.getBytesBody()
+	if err != nil {
+		return nil, err
+	}
+	if reader != nil {
+		if body, err = io.ReadAll(reader); err != nil {
+			return nil, err
+		}
+	}
+
+	return rc.Cache.WithRequest(rc.HttpMethod, rc.getUrl(), string(body)), nil
 }
 
 // validate checks if the Request struct fields are valid and returns an error if any are missing.
