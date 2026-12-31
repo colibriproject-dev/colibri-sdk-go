@@ -17,6 +17,7 @@ A comprehensive library for building Go applications with support for multiple s
 * [Features](#features)
 * [Installation](#installation)
 * [Usage](#usage)
+* [Authentication context](#authentication-context)
 * [Contributing](#contributing)
 * [License](#license)
 
@@ -83,6 +84,22 @@ func main() {
     // Your application here
 }
 ```
+
+## Authentication context
+
+`security.AuthenticationContext` carries the tenant and user of a request. The REST server
+fills it in, handlers read it with `ctx.AuthenticationContext()`, and messaging carries it
+from the producer to the context the consumer receives, where
+`security.GetAuthenticationContext(ctx)` returns it. The REST client does not forward it.
+
+Routes with the `AuthenticatedApi` prefix (`/api/`) answer 401 without one:
+
+- **Default**: it is read from the `X-Tenant-Id` and `X-User-Id` headers, both required.
+  The SDK **trusts these headers and does not verify them**, so only run the service behind
+  a gateway that authenticates the caller and overwrites them.
+- **Custom**: `restserver.CustomAuthMiddleware` replaces the default, for example to validate
+  a token. It runs on every route: an error answers 401, and a nil context is accepted only
+  outside `/api/`.
 
 ## Observability
 

@@ -52,9 +52,24 @@ type CustomAuthenticationMiddleware interface {
 	Apply(ctx WebContext) (*security.AuthenticationContext, error)
 }
 
+// requiresAuthentication reports whether the request targets an authenticated route. The
+// comparison ignores case because the router does too, and it covers both the path the router
+// matches and its decoded form, so neither spelling skips the authentication. The query
+// string is left out: it does not select the route.
+func requiresAuthentication(c fiber.Ctx) bool {
+	prefix := string(AuthenticatedApi)
+
+	return strings.Contains(strings.ToLower(c.Path()), prefix) ||
+		strings.Contains(strings.ToLower(string(c.Request().URI().Path())), prefix)
+}
+
+func unauthorized(c fiber.Ctx, err error) error {
+	return c.Status(http.StatusUnauthorized).JSON(Error{Error: err.Error()})
+}
+
 func authenticationContextFiberMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
-		if !strings.Contains(c.Request().URI().String(), string(AuthenticatedApi)) {
+		if !requiresAuthentication(c) {
 			return c.Next()
 		}
 
@@ -67,9 +82,7 @@ func authenticationContextFiberMiddleware() fiber.Handler {
 			return c.Next()
 		}
 
-		c.Status(http.StatusUnauthorized)
-		c.Request()
-		return c.JSON(&Error{Error: "user not authenticated"})
+		return unauthorized(c, errUserUnauthenticated)
 	}
 }
 
@@ -78,8 +91,14 @@ func customAuthenticationContextFiberMiddleware() fiber.Handler {
 		webCtx := &fiberWebContext{ctx: ctx}
 		authCtx, err := customAuth.Apply(webCtx)
 		if err != nil {
-			ctx.Status(http.StatusUnauthorized)
-			return ctx.JSON(err)
+			return unauthorized(ctx, err)
+		}
+
+		if authCtx == nil {
+			if requiresAuthentication(ctx) {
+				return unauthorized(ctx, errUserUnauthenticated)
+			}
+			return ctx.Next()
 		}
 
 		newCtx := authCtx.SetInContext(ctx.Context())

@@ -213,7 +213,9 @@ func processMessage(c *consumer, msg *ProviderMessage) {
 		}
 	}()
 
-	msg.AuthContext.SetInContext(ctx)
+	if msg.AuthContext != nil {
+		ctx = msg.AuthContext.SetInContext(ctx)
+	}
 
 	if err := c.fn(ctx, msg); err != nil {
 		logging.Error(ctx).Err(err).Msgf(couldNotProcessMsg, msg.ID)

@@ -37,6 +37,15 @@ func TestNewAuthenticationContext(t *testing.T) {
 		assert.Equal(t, expected, authContext.String())
 	})
 
+	t.Run("Should be valid only with tenant and user", func(t *testing.T) {
+		var nilContext *AuthenticationContext
+
+		assert.True(t, NewAuthenticationContext(defaultTenantId, defaultUserId).Valid())
+		assert.False(t, NewAuthenticationContext("", defaultUserId).Valid())
+		assert.False(t, NewAuthenticationContext(defaultTenantId, "").Valid())
+		assert.False(t, nilContext.Valid())
+	})
+
 	t.Run("Should get in context", func(t *testing.T) {
 		context := NewAuthenticationContext(defaultTenantId, defaultUserId).SetInContext(context.Background())
 		assert.NotNil(t, context)

@@ -13,6 +13,7 @@ import (
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/logging"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/monitoring"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/observer"
+	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/security"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -326,6 +327,41 @@ func TestProcessMessageRecoversFromPanic(t *testing.T) {
 		assert.True(t, origin.nacked.Load(), "the message that panicked was not nacked")
 		assert.False(t, origin.acked.Load(), "the message that panicked must not be acked")
 	})
+}
+
+func TestProcessMessageAuthenticationContext(t *testing.T) {
+	cases := []struct {
+		name    string
+		authCtx *security.AuthenticationContext
+	}{
+		{"Should expose the message authentication context to the handler", security.NewAuthenticationContext("tenant", "user")},
+		{"Should expose no authentication context when the message has none", nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupMessagingTest(t)
+			received := make(chan *security.AuthenticationContext, 1)
+
+			c := startFakeConsumer(t, "auth-queue", func(ctx context.Context, _ *ProviderMessage) error {
+				received <- security.GetAuthenticationContext(ctx)
+				return nil
+			})
+
+			msg := NewConsumerMessage("action", nil, nil, nil)
+			msg.AuthContext = tc.authCtx
+			f.ch <- msg
+
+			select {
+			case got := <-received:
+				assert.Equal(t, tc.authCtx, got)
+			case <-time.After(2 * time.Second):
+				t.Fatal("the message was not processed")
+			}
+
+			closeWithin(t, c, 5*time.Second)
+		})
+	}
 }
 
 func TestNewConsumerWithError(t *testing.T) {
