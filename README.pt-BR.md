@@ -17,6 +17,7 @@ Uma biblioteca abrangente para desenvolvimento de aplicações Go com suporte pa
 * [Funcionalidades](#funcionalidades)
 * [Instalação](#instalação)
 * [Uso](#uso)
+* [Contexto de autenticação](#contexto-de-autenticação)
 * [Contribuições](#contribuições)
 * [Licença](#licença)
 
@@ -83,6 +84,22 @@ func main() {
     // Sua aplicação aqui
 }
 ```
+
+## Contexto de autenticação
+
+`security.AuthenticationContext` carrega o tenant e o usuário de uma requisição. O servidor
+REST o preenche, os handlers o leem com `ctx.AuthenticationContext()`, e a mensageria o leva
+do producer até o contexto recebido pelo consumer, onde
+`security.GetAuthenticationContext(ctx)` o retorna. O cliente REST não o repassa.
+
+Rotas com o prefixo `AuthenticatedApi` (`/api/`) respondem 401 sem ele:
+
+- **Padrão**: é lido dos headers `X-Tenant-Id` e `X-User-Id`, ambos obrigatórios. O SDK
+  **confia nesses headers e não os verifica**, então só execute o serviço atrás de um gateway
+  que autentique o chamador e os sobrescreva.
+- **Customizado**: `restserver.CustomAuthMiddleware` substitui o padrão, por exemplo para
+  validar um token. Ele roda em todas as rotas: um erro responde 401, e um contexto nil só é
+  aceito fora de `/api/`.
 
 ## Observabilidade
 

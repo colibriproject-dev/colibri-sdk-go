@@ -39,7 +39,12 @@ func AddRoutes(routes []Route) {
 	srvRoutes = append(srvRoutes, routes...)
 }
 
-// CustomAuthMiddleware adds a custom authentication middleware to the web server.
+// CustomAuthMiddleware adds a custom authentication middleware to the web server, replacing
+// the default one based on the X-Tenant-Id and X-User-Id headers.
+//
+// It runs on every route. Returning an error answers 401 with its message in the body.
+// Returning a nil context without an error lets the request through unauthenticated, except
+// on AuthenticatedApi routes, which answer 401.
 func CustomAuthMiddleware(fn CustomAuthenticationMiddleware) {
 	customAuth = fn
 }

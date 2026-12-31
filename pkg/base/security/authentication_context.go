@@ -50,7 +50,7 @@ func GetAuthenticationContext(ctx context.Context) *AuthenticationContext {
 	return nil
 }
 
-// Valid returns a boolean if the context is valid
+// Valid returns a boolean if the context is valid. A nil context is not valid.
 func (a *AuthenticationContext) Valid() bool {
-	return a.TenantID != "" && a.UserID != ""
+	return a != nil && a.TenantID != "" && a.UserID != ""
 }
