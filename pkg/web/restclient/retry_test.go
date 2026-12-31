@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -273,6 +276,65 @@ func TestRetryPolicy(t *testing.T) {
 			assert.Zero(t, transport.calls.Load())
 			assert.Zero(t, time.Since(start))
 		})
+	})
+}
+
+func TestRetryPermanentErrors(t *testing.T) {
+	var hits atomic.Int32
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, "/", http.StatusFound)
+	}))
+	defer redirect.Close()
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) })
+	plain := httptest.NewServer(ok)
+	defer plain.Close()
+	secure := httptest.NewUnstartedServer(ok)
+	secure.Config.ErrorLog = log.New(io.Discard, "", 0)
+	secure.StartTLS()
+	defer secure.Close()
+
+	for _, tc := range []struct {
+		name, baseURL string
+		headers       map[string]string
+		attempts      int32
+		hits          int32
+		err           string
+	}{
+		{name: "too many redirects", baseURL: redirect.URL, attempts: 10, hits: 10, err: "stopped after 10 redirects"},
+		{name: "rejected certificate", baseURL: secure.URL, attempts: 1, err: "failed to verify certificate"},
+		{name: "https to an http port", baseURL: strings.Replace(plain.URL, "http:", "https:", 1), attempts: 1, err: "HTTP response to HTTPS client"},
+		{name: "empty base url", baseURL: "", err: "unsupported protocol scheme"},
+		{name: "unsupported scheme", baseURL: "ftp://retry.test", err: "unsupported protocol scheme"},
+		{name: "url without host", baseURL: "http://", err: "no host"},
+		{name: "malformed url", baseURL: "http://retry test", err: "invalid character"},
+		{name: "invalid header name", baseURL: plain.URL, headers: map[string]string{"X A": "a"}, err: "invalid header name"},
+		{name: "invalid header value", baseURL: plain.URL, headers: map[string]string{"X-A": "secret\n"}, err: "invalid value for header"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hits.Store(0)
+			client := NewRestClient(&RestClientConfig{Name: "permanent", BaseURL: tc.baseURL, Timeout: 5, Retries: 2})
+			transport := &countingTransport{next: client.client.Transport}
+			client.client.Transport = transport
+
+			response := Request[any, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet, Path: "/", Headers: tc.headers}.Call()
+
+			require.ErrorContains(t, response.Error(), tc.err)
+			assert.NotContains(t, response.Error().Error(), "secret")
+			assert.Equal(t, http.StatusInternalServerError, response.StatusCode())
+			assert.Equal(t, tc.attempts, transport.calls.Load())
+			assert.Equal(t, tc.hits, hits.Load())
+		})
+	}
+
+	t.Run("a host that is not found is retried", func(t *testing.T) {
+		client, transport := newRetryTestClient(2, 0, func(*http.Request) (*http.Response, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: "retry.test", IsNotFound: true}
+		})
+
+		Request[any, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
+
+		assert.EqualValues(t, 3, transport.calls.Load())
 	})
 }
 

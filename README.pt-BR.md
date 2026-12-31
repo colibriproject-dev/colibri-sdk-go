@@ -111,12 +111,18 @@ falhando é feita 3 vezes.
   `DELETE` e requisições multipart são sempre enviados uma única vez.
 - **Falhas**: erros de transporte (como timeout ou conexão recusada, mesmo durante a leitura do
   corpo da resposta) e os status 408, 429, 500, 502, 503 e 504. Uma resposta completa com corpo
-  inválido não é repetida.
+  inválido não é repetida, nem os erros que aconteceriam em toda tentativa: URL ou header
+  inválido, certificado recusado, HTTPS em porta HTTP e excesso de redirects.
 - **Limites**: as tentativas param quando o contexto da requisição termina ou o circuit
   breaker abre. Ele abre após 5 erros de transporte seguidos, e cada tentativa conta.
 
 Cada tentativa tem seu próprio `Timeout`, então uma chamada pode levar até
 `(Retries + 1) × Timeout + Retries × RetrySleepInSeconds`.
+
+As tentativas se multiplicam em uma cadeia de serviços: com `Retries: 2` em dois deles, uma
+chamada pode virar 9 no último. Prefira repetir em uma única camada e dê ao serviço chamador um
+timeout maior que o ciclo completo acima; senão, o serviço chamado continua tentando depois que
+o chamador desistiu.
 
 ## Observabilidade
 

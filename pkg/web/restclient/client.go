@@ -49,8 +49,9 @@ func NewRestClient(config *RestClientConfig) *RestClient {
 	}
 
 	client := &http.Client{
-		Timeout:   time.Duration(config.Timeout) * time.Second,
-		Transport: getTransport(config),
+		Timeout:       time.Duration(config.Timeout) * time.Second,
+		Transport:     getTransport(config),
+		CheckRedirect: checkRedirect,
 	}
 
 	return &RestClient{

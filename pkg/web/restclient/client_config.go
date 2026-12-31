@@ -11,10 +11,13 @@ package restclient
 // Retry policy: only GET, HEAD, OPTIONS and TRACE requests are retried, and only after a
 // transport error (such as a timeout or a refused connection, even while reading the response
 // body) or a 408, 429, 500, 502, 503 or 504 status code. A complete response with an invalid
-// body is not retried. Other methods and multipart requests are always sent once, because
+// body is not retried, and neither are errors that every attempt would repeat: an invalid URL or
+// header, a rejected certificate, HTTPS to an HTTP port and too many redirects. Other methods and multipart requests are always sent once, because
 // repeating them could duplicate an operation or send a file that was already consumed.
 // Retries stop when the request context ends or the circuit breaker opens. Each attempt has
 // its own Timeout, so a call can take up to (Retries+1)*Timeout + Retries*RetrySleepInSeconds.
+// Retries multiply along a chain of services: with Retries 2 in two of them, one call can become
+// 9 in the last one, so prefer to retry in a single layer.
 type RestClientConfig struct {
 	Name                string
 	BaseURL             string

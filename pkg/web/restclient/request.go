@@ -305,6 +305,10 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool)
 	}
 
 	request, err := http.NewRequestWithContext(rc.Ctx, string(rc.HttpMethod), rc.getUrl(), bytesBody)
+	if err != nil {
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
+	}
+
 	rc.addHeadersInRequest(request)
 	if len(rc.MultipartFields) > 0 {
 		request.Header.Add("Content-Type", rc.writer.FormDataContentType())
@@ -313,9 +317,13 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool)
 		request.Header.Add("X-Correlation-ID", correlationIDParam.(string))
 	}
 
+	if err = validateRequest(request); err != nil {
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
+	}
+
 	resp, err := rc.Client.client.Do(request)
 	if err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), rc.Ctx.Err() == nil
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), rc.Ctx.Err() == nil && !isPermanentError(err)
 	}
 
 	defer resp.Body.Close()
