@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -40,6 +41,15 @@ func respond(req *http.Request, status int, body string) (*http.Response, error)
 		ContentLength: int64(len(body)),
 		Request:       req,
 	}, nil
+}
+
+// respondInterrupted returns a success response whose body fails with err after the first bytes.
+func respondInterrupted(req *http.Request, err error) (*http.Response, error) {
+	resp, _ := respond(req, http.StatusOK, "")
+	resp.ContentLength = 100
+	resp.Body = io.NopCloser(io.MultiReader(strings.NewReader(`{"id":`), iotest.ErrReader(err)))
+
+	return resp, nil
 }
 
 func respondWith(status int, body string) roundTripFunc {
@@ -222,14 +232,35 @@ func TestRetryPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("Should not retry a success response that cannot be decoded", func(t *testing.T) {
-		client, transport := newRetryTestClient(2, 0, respondWith(http.StatusOK, "not json"))
+	// The truncated document ends in io.ErrUnexpectedEOF, the same error of a dropped connection.
+	for name, body := range map[string]string{"invalid": "not json", "truncated": `{"id":`} {
+		t.Run("Should not retry a complete success response with an "+name+" body", func(t *testing.T) {
+			client, transport := newRetryTestClient(2, 0, respondWith(http.StatusOK, body))
 
-		response := Request[userResponseTestStruct, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
+			response := Request[userResponseTestStruct, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
 
-		assert.ErrorContains(t, response.Error(), "could not decode response")
-		assert.EqualValues(t, 1, transport.calls.Load())
-	})
+			assert.ErrorContains(t, response.Error(), "could not decode response")
+			assert.EqualValues(t, 1, transport.calls.Load())
+		})
+	}
+
+	for method, expected := range map[string]int32{http.MethodGet: 2, http.MethodPost: 1} {
+		t.Run("Should only repeat reads when the response body is interrupted: "+method, func(t *testing.T) {
+			calls := 0
+			client, transport := newRetryTestClient(2, 0, func(req *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 1 {
+					return respondInterrupted(req, io.ErrUnexpectedEOF)
+				}
+				return respond(req, http.StatusOK, `{"id":1}`)
+			})
+
+			response := Request[userResponseTestStruct, any]{Ctx: t.Context(), Client: client, HttpMethod: method}.Call()
+
+			assert.Equal(t, expected == 2, response.HasSuccess())
+			assert.Equal(t, expected, transport.calls.Load())
+		})
+	}
 
 	t.Run("Should not wait to retry a body that cannot be encoded", func(t *testing.T) {
 		client, transport := newRetryTestClient(2, 1, respondWith(http.StatusOK, ""))
@@ -270,6 +301,19 @@ func TestRetryStops(t *testing.T) {
 		})
 
 		response := Request[any, any]{Ctx: ctx, Client: client, HttpMethod: http.MethodGet}.Call()
+
+		assert.ErrorIs(t, response.Error(), context.Canceled)
+		assert.EqualValues(t, 1, transport.calls.Load())
+	})
+
+	t.Run("Should not retry when the context ends while reading the response body", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		client, transport := newRetryTestClient(2, 0, func(req *http.Request) (*http.Response, error) {
+			cancel()
+			return respondInterrupted(req, context.Canceled)
+		})
+
+		response := Request[userResponseTestStruct, any]{Ctx: ctx, Client: client, HttpMethod: http.MethodGet}.Call()
 
 		assert.ErrorIs(t, response.Error(), context.Canceled)
 		assert.EqualValues(t, 1, transport.calls.Load())

@@ -9,8 +9,9 @@ package restclient
 // ProxyURL: The URL of the proxy server to use for requests (e.g., "http://proxy.example.com:8080")
 //
 // Retry policy: only GET, HEAD, OPTIONS and TRACE requests are retried, and only after a
-// transport error (such as a timeout or a refused connection) or a 408, 429, 500, 502, 503 or
-// 504 status code. Other methods and multipart requests are always sent once, because
+// transport error (such as a timeout or a refused connection, even while reading the response
+// body) or a 408, 429, 500, 502, 503 or 504 status code. A complete response with an invalid
+// body is not retried. Other methods and multipart requests are always sent once, because
 // repeating them could duplicate an operation or send a file that was already consumed.
 // Retries stop when the request context ends or the circuit breaker opens. Each attempt has
 // its own Timeout, so a call can take up to (Retries+1)*Timeout + Retries*RetrySleepInSeconds.

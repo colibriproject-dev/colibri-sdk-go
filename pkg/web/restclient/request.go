@@ -319,13 +319,33 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool)
 	}
 
 	defer resp.Body.Close()
+	body := &readErrorRecorder{ReadCloser: resp.Body}
+	resp.Body = body
 	if !statusCodeIsOK(resp) {
 		errBody, err := processErrorResponse[E](resp)
 		return newResponseData[T, E](resp.StatusCode, resp.Header, nil, errBody, err), slices.Contains(retryableStatusCodes, resp.StatusCode)
 	}
 
 	decodedResponse, err := decodeResponse[T](resp)
-	return newResponseData[T, E](resp.StatusCode, resp.Header, decodedResponse, nil, err), false
+	return newResponseData[T, E](resp.StatusCode, resp.Header, decodedResponse, nil, err), body.err != nil && rc.Ctx.Err() == nil
+}
+
+// readErrorRecorder keeps the error that interrupted the reading of a response body. It tells
+// a transport error from an invalid body, because the JSON decoder reports both a dropped
+// connection and a truncated document as io.ErrUnexpectedEOF.
+type readErrorRecorder struct {
+	io.ReadCloser
+	err error
+}
+
+// Read reads from the body and records any error other than io.EOF.
+func (r *readErrorRecorder) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+
+	return n, err
 }
 
 func statusCodeIsOK(resp *http.Response) bool {

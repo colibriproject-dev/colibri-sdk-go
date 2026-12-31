@@ -109,8 +109,9 @@ falhando é feita 3 vezes.
 
 - **Métodos**: só `GET`, `HEAD`, `OPTIONS` e `TRACE` são repetidos. `POST`, `PUT`, `PATCH`,
   `DELETE` e requisições multipart são sempre enviados uma única vez.
-- **Falhas**: erros de transporte (como timeout ou conexão recusada) e os status 408, 429,
-  500, 502, 503 e 504.
+- **Falhas**: erros de transporte (como timeout ou conexão recusada, mesmo durante a leitura do
+  corpo da resposta) e os status 408, 429, 500, 502, 503 e 504. Uma resposta completa com corpo
+  inválido não é repetida.
 - **Limites**: as tentativas param quando o contexto da requisição termina ou o circuit
   breaker abre. Ele abre após 5 erros de transporte seguidos, e cada tentativa conta.
 

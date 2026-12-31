@@ -109,8 +109,9 @@ made 3 times.
 
 - **Methods**: only `GET`, `HEAD`, `OPTIONS` and `TRACE` are retried. `POST`, `PUT`, `PATCH`,
   `DELETE` and multipart requests are always sent once.
-- **Failures**: transport errors (such as a timeout or a refused connection) and the status
-  codes 408, 429, 500, 502, 503 and 504.
+- **Failures**: transport errors (such as a timeout or a refused connection, even while reading
+  the response body) and the status codes 408, 429, 500, 502, 503 and 504. A complete response
+  with an invalid body is not retried.
 - **Limits**: retries stop when the request context ends or the circuit breaker opens. It
   opens after 5 consecutive transport errors, and each attempt counts.
 
