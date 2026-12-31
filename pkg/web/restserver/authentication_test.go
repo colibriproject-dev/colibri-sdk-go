@@ -66,7 +66,7 @@ func getForAuthentication(t *testing.T, server *fiberWebServer, target string, h
 
 func TestDefaultAuthentication(t *testing.T) {
 	server := newAuthenticationTestServer(t, nil)
-	credentials := map[string]string{tenantIDHeader: "tenant", userIDHeader: "user"}
+	credentials := map[string]string{security.TenantIDHeader: "tenant", security.UserIDHeader: "user"}
 	authenticatedBody := `{"tenantId":"tenant","userId":"user"}`
 
 	cases := []struct {

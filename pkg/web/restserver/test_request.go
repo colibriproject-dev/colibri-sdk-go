@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/security"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -73,8 +74,8 @@ func NewRequestTest(request *RequestTest, handlerFn func(ctx WebContext)) *TestR
 		req = httptest.NewRequest(request.Method, request.Url, bytes.NewBuffer([]byte(request.Body)))
 	}
 
-	req.Header.Add(tenantIDHeader, DefaultTestTenantId)
-	req.Header.Add(userIDHeader, DefaultTestUserId)
+	req.Header.Add(security.TenantIDHeader, DefaultTestTenantId)
+	req.Header.Add(security.UserIDHeader, DefaultTestUserId)
 	for key, value := range request.Headers {
 		req.Header.Add(key, value)
 	}

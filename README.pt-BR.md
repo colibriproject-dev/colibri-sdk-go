@@ -90,7 +90,8 @@ func main() {
 `security.AuthenticationContext` carrega o tenant e o usuário de uma requisição. O servidor
 REST o preenche, os handlers o leem com `ctx.AuthenticationContext()`, e a mensageria o leva
 do producer até o contexto recebido pelo consumer, onde
-`security.GetAuthenticationContext(ctx)` o retorna. O cliente REST não o repassa.
+`security.GetAuthenticationContext(ctx)` o retorna. O cliente REST só o repassa quando
+configurado para isso, veja [abaixo](#repasse-pelo-cliente-rest).
 
 Rotas com o prefixo `AuthenticatedApi` (`/api/`) respondem 401 sem ele:
 
@@ -100,6 +101,30 @@ Rotas com o prefixo `AuthenticatedApi` (`/api/`) respondem 401 sem ele:
 - **Customizado**: `restserver.CustomAuthMiddleware` substitui o padrão, por exemplo para
   validar um token. Ele roda em todas as rotas: um erro responde 401, e um contexto nil só é
   aceito fora de `/api/`.
+
+### Repasse pelo cliente REST
+
+Ative `PropagateAuthContext` para que o cliente envie o tenant e o usuário do `Ctx` da
+requisição nos headers `X-Tenant-Id` e `X-User-Id`:
+
+```go
+client := restclient.NewRestClient(&restclient.RestClientConfig{
+	Name:                 "school-service",
+	BaseURL:              "http://school-service",
+	PropagateAuthContext: true,
+})
+```
+
+A opção vem **desligada por padrão**. Ative-a só em clientes de serviços internos, para que
+esses ids nunca cheguem a APIs de terceiros.
+
+- Sem contexto de autenticação, a requisição é enviada sem os headers. Valores vazios não são
+  enviados.
+- Um header definido em `Request.Headers` tem precedência, mesmo vazio.
+- Os dois headers, inclusive os definidos em `Request.Headers`, são removidos quando um redirect
+  sai do host e da porta originais.
+- `Request.Cache` **não separa tenants nem usuários**. Se a resposta depender deles, inclua-os
+  no nome do cache.
 
 ## Retry do cliente REST
 

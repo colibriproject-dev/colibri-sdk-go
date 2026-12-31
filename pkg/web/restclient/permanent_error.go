@@ -16,14 +16,21 @@ var (
 	errInvalidRequest   = errors.New("invalid request")
 )
 
-// checkRedirect applies the default limit of net/http, returning an error that can be
-// recognized: following the same redirects again would only multiply the requests.
-func checkRedirect(_ *http.Request, via []*http.Request) error {
-	if len(via) >= maxRedirects {
-		return errTooManyRedirects
-	}
+// newCheckRedirect applies the default limit of net/http, returning an error that can be
+// recognized: following the same redirects again would only multiply the requests. When the
+// client propagates the authentication context, it also keeps it from reaching another host.
+func newCheckRedirect(propagateAuthContext bool) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxRedirects {
+			return errTooManyRedirects
+		}
 
-	return nil
+		if propagateAuthContext {
+			removeAuthContextFromOtherHost(req, via)
+		}
+
+		return nil
+	}
 }
 
 // validateRequest finds the mistakes that make net/http refuse to send a request. It reports

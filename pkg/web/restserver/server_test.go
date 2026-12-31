@@ -375,7 +375,7 @@ func TestStartRestServer(t *testing.T) {
 			Client:     client,
 			HttpMethod: http.MethodGet,
 			Path:       "/api/test-authenticated-endpoint/abc",
-			Headers:    map[string]string{tenantIDHeader: TenantId},
+			Headers:    map[string]string{security.TenantIDHeader: TenantId},
 		}.Call()
 
 		assert.NotNil(t, response)
@@ -391,7 +391,7 @@ func TestStartRestServer(t *testing.T) {
 			Client:     client,
 			HttpMethod: http.MethodGet,
 			Path:       "/api/test-authenticated-endpoint/abc",
-			Headers:    map[string]string{userIDHeader: UserId},
+			Headers:    map[string]string{security.UserIDHeader: UserId},
 		}.Call()
 
 		assert.NotNil(t, response)
@@ -422,7 +422,7 @@ func TestStartRestServer(t *testing.T) {
 			Client:     client,
 			HttpMethod: http.MethodGet,
 			Path:       "/api/test-authenticated-endpoint/abc",
-			Headers:    map[string]string{tenantIDHeader: TenantId, userIDHeader: UserId},
+			Headers:    map[string]string{security.TenantIDHeader: TenantId, security.UserIDHeader: UserId},
 		}.Call()
 
 		assert.NotNil(t, response)
@@ -431,6 +431,29 @@ func TestStartRestServer(t *testing.T) {
 		assert.Equal(t, "abc", response.SuccessBody().Msg)
 		assert.Nil(t, response.ErrorBody())
 		assert.NoError(t, response.Error())
+	})
+
+	t.Run("Should receive the authentication context propagated by the rest client", func(t *testing.T) {
+		authCtx := security.NewAuthenticationContext(TenantId, UserId)
+
+		for propagate, status := range map[bool]int{true: http.StatusOK, false: http.StatusUnauthorized} {
+			response := restclient.Request[security.AuthenticationContext, any]{
+				Ctx: authCtx.SetInContext(ctx),
+				Client: restclient.NewRestClient(&restclient.RestClientConfig{
+					Name:                 "test-server-auth-context",
+					BaseURL:              baseURL,
+					Timeout:              100,
+					PropagateAuthContext: propagate,
+				}),
+				HttpMethod: http.MethodGet,
+				Path:       "/api/test-authenticated-endpoint",
+			}.Call()
+
+			assert.EqualValues(t, status, response.StatusCode())
+			if propagate {
+				assert.Equal(t, authCtx, response.SuccessBody())
+			}
+		}
 	})
 
 	t.Run("Should return 200 (OK) in no prefix api", func(t *testing.T) {

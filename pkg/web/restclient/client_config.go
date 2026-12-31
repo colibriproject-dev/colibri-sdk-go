@@ -7,6 +7,7 @@ package restclient
 // Retries: The number of extra attempts after a failed request, see the retry policy below
 // RetrySleepInSeconds: The time to wait between attempts in seconds
 // ProxyURL: The URL of the proxy server to use for requests (e.g., "http://proxy.example.com:8080")
+// PropagateAuthContext: Whether to send the authentication context, see below
 //
 // Retry policy: only GET, HEAD, OPTIONS and TRACE requests are retried, and only after a
 // transport error (such as a timeout or a refused connection, even while reading the response
@@ -24,11 +25,20 @@ package restclient
 // a 5xx status code or without a valid response. A 4xx is not one, 408 and 429 included, and
 // neither is a request that is never sent because its URL, method, header or body is invalid.
 // The count is shared by every call of the client, and each retry adds to it.
+//
+// Authentication context: with PropagateAuthContext, the tenant and user of the
+// security.AuthenticationContext in the request context are sent in the X-Tenant-Id and
+// X-User-Id headers. It is off by default: turn it on only for internal services, never for
+// third-party APIs. Empty values are not sent, a header set in Request.Headers takes precedence,
+// even if empty, and both headers are removed when a redirect leaves the original host and port.
+// Request.Cache does not separate tenants or users: include them in the name of the cache if the
+// response depends on them.
 type RestClientConfig struct {
-	Name                string
-	BaseURL             string
-	Timeout             uint
-	Retries             uint8
-	RetrySleepInSeconds uint
-	ProxyURL            string
+	Name                 string
+	BaseURL              string
+	Timeout              uint
+	Retries              uint8
+	RetrySleepInSeconds  uint
+	ProxyURL             string
+	PropagateAuthContext bool
 }

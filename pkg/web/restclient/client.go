@@ -24,15 +24,17 @@ const (
 // baseURL: Holds the base URL of the REST client.
 // retries: Specifies the number of retries after a failed first attempt.
 // retrySleep: Indicates the time to sleep between retries.
+// propagateAuthContext: Whether the authentication context is sent in the headers of the requests.
 // client: Is a pointer to an http.Client for making HTTP requests.
 // cb: Points to a circuitbreaker.CircuitBreaker for managing circuit breaking behavior in the REST client.
 type RestClient struct {
-	name       string
-	baseURL    string
-	retries    uint8
-	retrySleep uint
-	client     *http.Client
-	cb         *circuitbreaker.CircuitBreaker
+	name                 string
+	baseURL              string
+	retries              uint8
+	retrySleep           uint
+	propagateAuthContext bool
+	client               *http.Client
+	cb                   *circuitbreaker.CircuitBreaker
 }
 
 // NewRestClient creates a new REST client based on the provided configuration.
@@ -51,15 +53,16 @@ func NewRestClient(config *RestClientConfig) *RestClient {
 	client := &http.Client{
 		Timeout:       time.Duration(config.Timeout) * time.Second,
 		Transport:     getTransport(config),
-		CheckRedirect: checkRedirect,
+		CheckRedirect: newCheckRedirect(config.PropagateAuthContext),
 	}
 
 	return &RestClient{
-		name:       config.Name,
-		baseURL:    config.BaseURL,
-		retries:    config.Retries,
-		retrySleep: config.RetrySleepInSeconds,
-		client:     client,
+		name:                 config.Name,
+		baseURL:              config.BaseURL,
+		retries:              config.Retries,
+		retrySleep:           config.RetrySleepInSeconds,
+		propagateAuthContext: config.PropagateAuthContext,
+		client:               client,
 		cb: circuitbreaker.New(
 			circuitbreaker.WithOpenTimeout(time.Second*10),
 			circuitbreaker.WithTripFunc(circuitbreaker.NewTripFuncConsecutiveFailures(5)),
