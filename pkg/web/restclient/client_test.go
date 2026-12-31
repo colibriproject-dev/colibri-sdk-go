@@ -485,7 +485,10 @@ func TestPostWithRetry(t *testing.T) {
 		RetrySleepInSeconds: 1,
 	})
 
-	t.Run("Should return 200 status code (OK) and not nil body with object when post with x-www-form-urlencoded", func(t *testing.T) {
+	transport := &countingTransport{next: retryClient.client.Transport}
+	retryClient.client.Transport = transport
+
+	t.Run("Should return 500 status code (Internal Server Error) without retrying a POST", func(t *testing.T) {
 		newUser := userRequestTestStruct{Name: "Empty Body Response", Email: "post_user_empty_body@error.com"}
 
 		response := Request[any, any]{
@@ -499,6 +502,7 @@ func TestPostWithRetry(t *testing.T) {
 		assert.NotNil(t, response)
 		assert.EqualValues(t, http.StatusInternalServerError, response.StatusCode())
 		assert.Nil(t, response.SuccessBody())
+		assert.EqualValues(t, 1, transport.calls.Load())
 	})
 }
 
