@@ -130,7 +130,8 @@ and calls fail with `service not available` without reaching the server.
 
 - **Counts as a failure**: a 5xx status code, or no valid response (a transport error or a
   success with an invalid body).
-- **Does not count**: any 4xx, including 408 and 429, because the service is answering.
+- **Does not count**: any 4xx, including 408 and 429, because the service is answering, and a
+  request that is never sent because its URL, method, header or body is invalid.
 
 The count is shared by every call of the client, whatever the path, and each retry adds to it.
 Use one client per service, so that a failing one does not block the others.

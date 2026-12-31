@@ -131,7 +131,8 @@ chamadas falham com `service not available` sem chegar ao servidor.
 
 - **Conta como falha**: status 5xx ou ausência de resposta válida (erro de transporte ou sucesso
   com corpo inválido).
-- **Não conta**: qualquer 4xx, incluindo 408 e 429, porque o serviço está respondendo.
+- **Não conta**: qualquer 4xx, incluindo 408 e 429, porque o serviço está respondendo, nem uma
+  requisição que não chega a ser enviada porque a URL, o método, um header ou o body é inválido.
 
 A contagem é compartilhada por todas as chamadas do client, qualquer que seja a rota, e cada
 nova tentativa soma. Use um client por serviço, para que um com falha não bloqueie os outros.
