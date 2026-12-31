@@ -283,6 +283,36 @@ func (rc *Request[T, E]) addHeadersInRequest(req *http.Request) {
 	}
 }
 
+// newRequest builds the HTTP request with its body and headers.
+//
+// No parameters.
+// Returns an error if the request is invalid and must not be sent.
+func (rc *Request[T, E]) newRequest() (*http.Request, error) {
+	bytesBody, err := rc.getBytesBody()
+	if err != nil {
+		return nil, err
+	}
+
+	request, err := http.NewRequestWithContext(rc.Ctx, rc.HttpMethod, rc.getUrl(), bytesBody)
+	if err != nil {
+		return nil, err
+	}
+
+	rc.addHeadersInRequest(request)
+	if len(rc.MultipartFields) > 0 {
+		request.Header.Add("Content-Type", rc.writer.FormDataContentType())
+	}
+	if correlationIDParam := rc.Ctx.Value(logging.CorrelationIDParam); correlationIDParam != nil {
+		request.Header.Add("X-Correlation-ID", correlationIDParam.(string))
+	}
+
+	if err := validateRequest(request); err != nil {
+		return nil, err
+	}
+
+	return request, nil
+}
+
 // execute executes the HTTP request and processes the response data.
 //
 // No parameters.
@@ -294,32 +324,16 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool)
 		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, errors.New(errServiceNotAvailable)), false
 	}
 
-	var err error
+	// built before the circuit breaker is involved: a request that is never sent says nothing
+	// about the service, so it counts neither as a failure nor as a success.
+	request, err := rc.newRequest()
+	if err != nil {
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
+	}
+
 	defer func() {
 		err = rc.Client.cb.Done(rc.Ctx, err)
 	}()
-
-	bytesBody, err := rc.getBytesBody()
-	if err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
-	}
-
-	request, err := http.NewRequestWithContext(rc.Ctx, string(rc.HttpMethod), rc.getUrl(), bytesBody)
-	if err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
-	}
-
-	rc.addHeadersInRequest(request)
-	if len(rc.MultipartFields) > 0 {
-		request.Header.Add("Content-Type", rc.writer.FormDataContentType())
-	}
-	if correlationIDParam := rc.Ctx.Value(logging.CorrelationIDParam); correlationIDParam != nil {
-		request.Header.Add("X-Correlation-ID", correlationIDParam.(string))
-	}
-
-	if err = validateRequest(request); err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
-	}
 
 	resp, err := rc.Client.client.Do(request)
 	if err != nil {

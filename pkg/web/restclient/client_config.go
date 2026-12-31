@@ -21,8 +21,9 @@ package restclient
 //
 // Circuit breaker: 5 consecutive failures open it, and calls then fail with "service not
 // available", without reaching the server, for 10 seconds. A failure is an attempt that ends in
-// a 5xx status code or without a valid response. A 4xx is not one, 408 and 429 included. The
-// count is shared by every call of the client, and each retry adds to it.
+// a 5xx status code or without a valid response. A 4xx is not one, 408 and 429 included, and
+// neither is a request that is never sent because its URL, method, header or body is invalid.
+// The count is shared by every call of the client, and each retry adds to it.
 type RestClientConfig struct {
 	Name                string
 	BaseURL             string
