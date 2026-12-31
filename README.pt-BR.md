@@ -114,7 +114,7 @@ falhando é feita 3 vezes.
   inválido não é repetida, nem os erros que aconteceriam em toda tentativa: URL ou header
   inválido, certificado recusado, HTTPS em porta HTTP e excesso de redirects.
 - **Limites**: as tentativas param quando o contexto da requisição termina ou o circuit
-  breaker abre. Ele abre após 5 erros de transporte seguidos, e cada tentativa conta.
+  breaker abre.
 
 Cada tentativa tem seu próprio `Timeout`, então uma chamada pode levar até
 `(Retries + 1) × Timeout + Retries × RetrySleepInSeconds`.
@@ -123,6 +123,18 @@ As tentativas se multiplicam em uma cadeia de serviços: com `Retries: 2` em doi
 chamada pode virar 9 no último. Prefira repetir em uma única camada e dê ao serviço chamador um
 timeout maior que o ciclo completo acima; senão, o serviço chamado continua tentando depois que
 o chamador desistiu.
+
+## Circuit breaker do cliente REST
+
+Cada `RestClient` tem um circuit breaker. Após 5 falhas seguidas ele abre por 10 segundos, e as
+chamadas falham com `service not available` sem chegar ao servidor.
+
+- **Conta como falha**: status 5xx ou ausência de resposta válida (erro de transporte ou sucesso
+  com corpo inválido).
+- **Não conta**: qualquer 4xx, incluindo 408 e 429, porque o serviço está respondendo.
+
+A contagem é compartilhada por todas as chamadas do client, qualquer que seja a rota, e cada
+nova tentativa soma. Use um client por serviço, para que um com falha não bloqueie os outros.
 
 ## Observabilidade
 

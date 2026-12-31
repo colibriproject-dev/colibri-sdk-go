@@ -1,0 +1,108 @@
+package restclient
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestCircuitBreakerCountsServerErrors(t *testing.T) {
+	for status, reached := range map[int]int32{
+		http.StatusInternalServerError: 5,
+		http.StatusNotImplemented:      5,
+		http.StatusBadGateway:          5,
+		http.StatusServiceUnavailable:  5,
+		http.StatusGatewayTimeout:      5,
+		http.StatusNotModified:         10,
+		http.StatusBadRequest:          10,
+		http.StatusNotFound:            10,
+		http.StatusRequestTimeout:      10,
+		http.StatusTooManyRequests:     10,
+	} {
+		for _, body := range []string{"", `{"message":"failed"}`, "not json"} {
+			t.Run(fmt.Sprintf("status %d with body %q", status, body), func(t *testing.T) {
+				client, transport := newRetryTestClient(0, 0, respondWith(status, body))
+
+				var response ResponseData[any, userResponseErrorTestStruct]
+				for range 10 {
+					response = Request[any, userResponseErrorTestStruct]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
+				}
+
+				assert.Equal(t, reached, transport.calls.Load())
+				if reached == 5 {
+					assert.EqualError(t, response.Error(), errServiceNotAvailable)
+				} else {
+					assert.Equal(t, status, response.StatusCode())
+				}
+			})
+		}
+	}
+}
+
+func TestCircuitBreakerState(t *testing.T) {
+	call := func(t *testing.T, client *RestClient, method string) ResponseData[any, any] {
+		return Request[any, any]{Ctx: t.Context(), Client: client, HttpMethod: method}.Call()
+	}
+
+	t.Run("Should only open with consecutive failures", func(t *testing.T) {
+		calls := 0
+		client, transport := newRetryTestClient(0, 0, func(req *http.Request) (*http.Response, error) {
+			calls++
+			if calls%5 == 0 {
+				return respond(req, http.StatusNotFound, "")
+			}
+			return respond(req, http.StatusServiceUnavailable, "")
+		})
+
+		for range 20 {
+			call(t, client, http.MethodGet)
+		}
+
+		assert.EqualValues(t, 20, transport.calls.Load())
+	})
+
+	t.Run("Should count failures of writes, which are not retried", func(t *testing.T) {
+		client, transport := newRetryTestClient(2, 0, respondWith(http.StatusServiceUnavailable, ""))
+
+		for range 10 {
+			call(t, client, http.MethodPost)
+		}
+
+		assert.EqualValues(t, 5, transport.calls.Load())
+	})
+
+	t.Run("Should count each retry", func(t *testing.T) {
+		client, transport := newRetryTestClient(2, 0, respondWith(http.StatusServiceUnavailable, ""))
+
+		assert.Equal(t, http.StatusServiceUnavailable, call(t, client, http.MethodGet).StatusCode())
+		assert.EqualError(t, call(t, client, http.MethodGet).Error(), errServiceNotAvailable)
+		assert.EqualValues(t, 5, transport.calls.Load())
+	})
+
+	t.Run("Should let calls through again after 10 seconds", func(t *testing.T) {
+		calls := 0
+		client, transport := newRetryTestClient(0, 0, func(req *http.Request) (*http.Response, error) {
+			calls++
+			if calls <= 5 {
+				return respond(req, http.StatusServiceUnavailable, "")
+			}
+			return respond(req, http.StatusOK, "{}")
+		})
+
+		synctest.Test(t, func(t *testing.T) {
+			for range 5 {
+				call(t, client, http.MethodGet)
+			}
+			time.Sleep(9 * time.Second)
+			assert.EqualError(t, call(t, client, http.MethodGet).Error(), errServiceNotAvailable)
+
+			time.Sleep(2 * time.Second)
+			assert.NoError(t, call(t, client, http.MethodGet).Error())
+			assert.EqualValues(t, 6, transport.calls.Load())
+		})
+	})
+}

@@ -127,7 +127,7 @@ func TestRetryAttemptsAndWait(t *testing.T) {
 	})
 
 	t.Run("Should finish with the maximum number of retries", func(t *testing.T) {
-		client, transport := newRetryTestClient(255, 0, respondWith(http.StatusServiceUnavailable, ""))
+		client, transport := newRetryTestClient(255, 0, respondWith(http.StatusTooManyRequests, ""))
 
 		Request[any, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
 

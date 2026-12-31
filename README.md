@@ -113,8 +113,7 @@ made 3 times.
   the response body) and the status codes 408, 429, 500, 502, 503 and 504. A complete response
   with an invalid body is not retried, and neither are errors that every attempt would repeat:
   an invalid URL or header, a rejected certificate, HTTPS to an HTTP port and too many redirects.
-- **Limits**: retries stop when the request context ends or the circuit breaker opens. It
-  opens after 5 consecutive transport errors, and each attempt counts.
+- **Limits**: retries stop when the request context ends or the circuit breaker opens.
 
 Each attempt has its own `Timeout`, so a call can take up to
 `(Retries + 1) × Timeout + Retries × RetrySleepInSeconds`.
@@ -123,6 +122,18 @@ Retries multiply along a chain of services: with `Retries: 2` in two of them, on
 become 9 in the last one. Prefer to retry in a single layer, and give the calling service a
 timeout longer than the whole cycle above; otherwise the called one keeps retrying after the
 caller has given up.
+
+## REST client circuit breaker
+
+Each `RestClient` has a circuit breaker. After 5 consecutive failures it opens for 10 seconds,
+and calls fail with `service not available` without reaching the server.
+
+- **Counts as a failure**: a 5xx status code, or no valid response (a transport error or a
+  success with an invalid body).
+- **Does not count**: any 4xx, including 408 and 429, because the service is answering.
+
+The count is shared by every call of the client, whatever the path, and each retry adds to it.
+Use one client per service, so that a failing one does not block the others.
 
 ## Observability
 
