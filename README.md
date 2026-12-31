@@ -101,6 +101,22 @@ Routes with the `AuthenticatedApi` prefix (`/api/`) answer 401 without one:
   a token. It runs on every route: an error answers 401, and a nil context is accepted only
   outside `/api/`.
 
+## REST client retries
+
+`RestClientConfig.Retries` sets how many extra attempts a failed call gets, and
+`RetrySleepInSeconds` the wait between them. With `Retries: 2`, a call that keeps failing is
+made 3 times.
+
+- **Methods**: only `GET`, `HEAD`, `OPTIONS` and `TRACE` are retried. `POST`, `PUT`, `PATCH`,
+  `DELETE` and multipart requests are always sent once.
+- **Failures**: transport errors (such as a timeout or a refused connection) and the status
+  codes 408, 429, 500, 502, 503 and 504.
+- **Limits**: retries stop when the request context ends or the circuit breaker opens. It
+  opens after 5 consecutive transport errors, and each attempt counts.
+
+Each attempt has its own `Timeout`, so a call can take up to
+`(Retries + 1) × Timeout + Retries × RetrySleepInSeconds`.
+
 ## Observability
 
 The SDK exports OpenTelemetry traces and metrics. Traces and metrics are independent

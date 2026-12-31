@@ -22,7 +22,7 @@ const (
 // RestClient struct with http client and circuit breaker
 // name: Represents the name of the REST client.
 // baseURL: Holds the base URL of the REST client.
-// retries: Specifies the number of retries for the REST client.
+// retries: Specifies the number of retries after a failed first attempt.
 // retrySleep: Indicates the time to sleep between retries.
 // client: Is a pointer to an http.Client for making HTTP requests.
 // cb: Points to a circuitbreaker.CircuitBreaker for managing circuit breaking behavior in the REST client.
@@ -54,9 +54,11 @@ func NewRestClient(config *RestClientConfig) *RestClient {
 	}
 
 	return &RestClient{
-		name:    config.Name,
-		baseURL: config.BaseURL,
-		client:  client,
+		name:       config.Name,
+		baseURL:    config.BaseURL,
+		retries:    config.Retries,
+		retrySleep: config.RetrySleepInSeconds,
+		client:     client,
 		cb: circuitbreaker.New(
 			circuitbreaker.WithOpenTimeout(time.Second*10),
 			circuitbreaker.WithTripFunc(circuitbreaker.NewTripFuncConsecutiveFailures(5)),

@@ -101,6 +101,22 @@ Rotas com o prefixo `AuthenticatedApi` (`/api/`) respondem 401 sem ele:
   validar um token. Ele roda em todas as rotas: um erro responde 401, e um contexto nil só é
   aceito fora de `/api/`.
 
+## Retry do cliente REST
+
+`RestClientConfig.Retries` define quantas tentativas extras uma chamada com falha recebe, e
+`RetrySleepInSeconds`, a espera entre elas. Com `Retries: 2`, uma chamada que continua
+falhando é feita 3 vezes.
+
+- **Métodos**: só `GET`, `HEAD`, `OPTIONS` e `TRACE` são repetidos. `POST`, `PUT`, `PATCH`,
+  `DELETE` e requisições multipart são sempre enviados uma única vez.
+- **Falhas**: erros de transporte (como timeout ou conexão recusada) e os status 408, 429,
+  500, 502, 503 e 504.
+- **Limites**: as tentativas param quando o contexto da requisição termina ou o circuit
+  breaker abre. Ele abre após 5 erros de transporte seguidos, e cada tentativa conta.
+
+Cada tentativa tem seu próprio `Timeout`, então uma chamada pode levar até
+`(Retries + 1) × Timeout + Retries × RetrySleepInSeconds`.
+
 ## Observabilidade
 
 O SDK exporta traces e métricas OpenTelemetry. Traces e métricas são sinais independentes:

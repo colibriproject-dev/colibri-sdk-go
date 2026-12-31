@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,22 @@ const (
 	requestClientIsEmpty string = "client is empty"
 	requestMethodIsEmpty string = "http method is empty"
 	retriesWarnMsg       string = "[%dx] call to the url '%s'. status code = %d | general error: %v | response error: %v"
+)
+
+var (
+	// retryableMethods are the read-only methods, the only ones safe to repeat without
+	// knowing whether the server processed the failed attempt.
+	retryableMethods = []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace}
+
+	// retryableStatusCodes are the responses that a later attempt may turn into a success.
+	retryableStatusCodes = []int{
+		http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout,
+	}
 )
 
 // Request struct for http requests
@@ -61,8 +78,10 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 		}
 	}
 
-	for execution := uint8(0); execution <= rc.Client.retries; execution++ {
-		response = rc.execute()
+	maxRetries := rc.maxRetries()
+	for execution := range maxRetries + 1 {
+		var retryable bool
+		response, retryable = rc.execute()
 		if response.HasSuccess() {
 			if rc.hasCache() {
 				rc.Cache.Set(rc.Ctx, response.SuccessBody())
@@ -70,11 +89,14 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 			break
 		}
 
-		time.Sleep(rc.getSleepDuration())
-		if rc.Client.retries != 0 {
+		if maxRetries > 0 {
 			logging.
 				Warn(rc.Ctx).
 				Msgf(retriesWarnMsg, execution+1, rc.getUrl(), response.StatusCode(), response.Error(), response.ErrorBody())
+		}
+
+		if !retryable || execution == maxRetries || !rc.waitToRetry() {
+			break
 		}
 	}
 
@@ -123,6 +145,35 @@ func (rc *Request[T, E]) getUrl() string {
 // Returns a time.Duration.
 func (rc *Request[T, E]) getSleepDuration() time.Duration {
 	return time.Duration(rc.Client.retrySleep) * time.Second
+}
+
+// maxRetries returns how many times the request may be repeated after the first attempt.
+//
+// It is zero for methods that are not read-only and for multipart requests, whose files are
+// consumed by the first attempt.
+// Returns an int.
+func (rc *Request[T, E]) maxRetries() int {
+	if len(rc.MultipartFields) > 0 || !slices.Contains(retryableMethods, rc.HttpMethod) {
+		return 0
+	}
+
+	return int(rc.Client.retries)
+}
+
+// waitToRetry waits the sleep duration before the next attempt.
+//
+// No parameters.
+// Returns false if the request context ended, in which case there must be no other attempt.
+func (rc *Request[T, E]) waitToRetry() bool {
+	timer := time.NewTimer(rc.getSleepDuration())
+	defer timer.Stop()
+
+	select {
+	case <-rc.Ctx.Done():
+	case <-timer.C:
+	}
+
+	return rc.Ctx.Err() == nil
 }
 
 // getBytesBody returns the body as an io.Reader and an error.
@@ -235,10 +286,12 @@ func (rc *Request[T, E]) addHeadersInRequest(req *http.Request) {
 // execute executes the HTTP request and processes the response data.
 //
 // No parameters.
-// Returns a ResponseData containing the response data and any errors.
-func (rc *Request[T, E]) execute() (response ResponseData[T, E]) {
+// Returns a ResponseData containing the response data and any errors, and whether a failure
+// is worth another attempt. The status code alone does not tell, because failures without a
+// response are also reported as 500.
+func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool) {
 	if !rc.Client.cb.Ready() {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, errors.New(errServiceNotAvailable))
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, errors.New(errServiceNotAvailable)), false
 	}
 
 	var err error
@@ -248,7 +301,7 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E]) {
 
 	bytesBody, err := rc.getBytesBody()
 	if err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err)
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), false
 	}
 
 	request, err := http.NewRequestWithContext(rc.Ctx, string(rc.HttpMethod), rc.getUrl(), bytesBody)
@@ -262,17 +315,17 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E]) {
 
 	resp, err := rc.Client.client.Do(request)
 	if err != nil {
-		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err)
+		return newResponseData[T, E](http.StatusInternalServerError, nil, nil, nil, err), rc.Ctx.Err() == nil
 	}
 
 	defer resp.Body.Close()
 	if !statusCodeIsOK(resp) {
 		errBody, err := processErrorResponse[E](resp)
-		return newResponseData[T, E](resp.StatusCode, resp.Header, nil, errBody, err)
+		return newResponseData[T, E](resp.StatusCode, resp.Header, nil, errBody, err), slices.Contains(retryableStatusCodes, resp.StatusCode)
 	}
 
 	decodedResponse, err := decodeResponse[T](resp)
-	return newResponseData[T, E](resp.StatusCode, resp.Header, decodedResponse, nil, err)
+	return newResponseData[T, E](resp.StatusCode, resp.Header, decodedResponse, nil, err), false
 }
 
 func statusCodeIsOK(resp *http.Response) bool {

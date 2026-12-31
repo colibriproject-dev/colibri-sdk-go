@@ -4,9 +4,16 @@ package restclient
 // Name: The name of the REST client
 // BaseURL: The base URL for the REST client
 // Timeout: The timeout for requests in seconds
-// Retries: The number of retries for failed requests
-// RetrySleepInSeconds: The time to sleep between retries in seconds
+// Retries: The number of extra attempts after a failed request, see the retry policy below
+// RetrySleepInSeconds: The time to wait between attempts in seconds
 // ProxyURL: The URL of the proxy server to use for requests (e.g., "http://proxy.example.com:8080")
+//
+// Retry policy: only GET, HEAD, OPTIONS and TRACE requests are retried, and only after a
+// transport error (such as a timeout or a refused connection) or a 408, 429, 500, 502, 503 or
+// 504 status code. Other methods and multipart requests are always sent once, because
+// repeating them could duplicate an operation or send a file that was already consumed.
+// Retries stop when the request context ends or the circuit breaker opens. Each attempt has
+// its own Timeout, so a call can take up to (Retries+1)*Timeout + Retries*RetrySleepInSeconds.
 type RestClientConfig struct {
 	Name                string
 	BaseURL             string
