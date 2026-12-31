@@ -144,6 +144,39 @@ Isso vale para o uso direto, para `sqlDB.NewCachedQuery` e para o `Request.Cache
   `cacheDB.ErrScopeWithoutIdentity`, enquanto o cliente REST e as queries com cache vão à origem
   sem usar o cache.
 
+### Cache por requisição
+
+A entrada de um cache também é compartilhada por todas as requisições que o usam, mesmo com outro
+path. Para usar um cache em várias requisições do cliente REST, crie-o com `PerRequest`, sozinho
+ou com um escopo:
+
+```go
+cache := cacheDB.NewCache[Course]("courses", time.Hour).PerTenant().PerRequest()
+
+request := restclient.Request[Course, any]{
+	Ctx: ctx, Client: client, HttpMethod: http.MethodGet, Path: "/courses/1", Cache: cache,
+}
+response := request.Call()
+err := request.DelCache() // remove só a entrada desta requisição
+```
+
+- **Chave**: o método, a `BaseURL`, o path, a query e o body, guardados como um hash SHA-256. A
+  query é comparada como foi escrita: `?a=1&b=2` e `?b=2&a=1` têm entradas diferentes.
+- **Headers** não fazem parte da chave. Se a resposta depender de um deles, como
+  `Accept-Language` ou `Authorization`, use caches com nomes diferentes.
+- **Métodos**: qualquer método pode ser respondido pelo cache. Um `POST` ou `DELETE` encontrado
+  nele **não é enviado**, então defina `Cache` só onde isso for desejado, como em uma requisição
+  de token.
+- **Status**: uma resposta vinda do cache, com ou sem `PerRequest`, tem status **304**, e não o
+  original. Verifique-a com `HasError()` ou `HasSuccess()`: comparar com 200, ou usar
+  `IsSuccessfulResponse()`, a trata como falha, com `Error()` nulo.
+- **Multipart**: essas requisições são sempre enviadas, sem usar o cache.
+- **Invalidação**: `Request.DelCache` remove a entrada de uma requisição igual. Não há como
+  remover as entradas de todas as requisições de uma vez: elas expiram com o TTL.
+- **Uso direto**: `One`, `Many`, `Set` e `Del` retornam `cacheDB.ErrRequestRequired`, a menos que
+  a entrada seja escolhida com `cache.WithRequest(partes...)`.
+- **`sqlDB.NewCachedQuery`** não tem suporte: a query sempre vai ao banco.
+
 ## Retry do cliente REST
 
 `RestClientConfig.Retries` define quantas tentativas extras uma chamada com falha recebe, e

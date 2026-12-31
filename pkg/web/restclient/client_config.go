@@ -36,6 +36,10 @@ package restclient
 // If the response depends on them, create it with PerTenant or PerUser. The ids come from
 // Request.Headers or, without them, from the authentication context; if the required one is
 // missing, the request is sent without using the cache.
+// It is also shared between requests, whatever their method, path, query and body: to use one
+// cache for several of them, create it with PerRequest. Request.DelCache then removes the entry of
+// a request. Headers are not part of the entry, and multipart requests do not use such a cache.
+// Any method can be answered by the cache, and a POST or DELETE found in it is not sent.
 type RestClientConfig struct {
 	Name                 string
 	BaseURL              string
