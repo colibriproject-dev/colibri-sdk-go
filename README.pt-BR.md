@@ -123,8 +123,26 @@ esses ids nunca cheguem a APIs de terceiros.
 - Um header definido em `Request.Headers` tem precedência, mesmo vazio.
 - Os dois headers, inclusive os definidos em `Request.Headers`, são removidos quando um redirect
   sai do host e da porta originais.
-- `Request.Cache` **não separa tenants nem usuários**. Se a resposta depender deles, inclua-os
-  no nome do cache.
+- `Request.Cache` **não separa tenants nem usuários** por padrão, veja [abaixo](#cache-por-tenant-ou-usuário).
+
+### Cache por tenant ou usuário
+
+Um cache tem uma única entrada, compartilhada por todos os tenants e usuários. Se os dados
+dependerem deles, escolha um escopo ao criá-lo:
+
+```go
+cacheDB.NewCache[Settings]("settings", time.Hour).PerTenant() // uma entrada por tenant
+cacheDB.NewCache[Profile]("profile", time.Hour).PerUser()     // uma por tenant e usuário
+```
+
+Isso vale para o uso direto, para `sqlDB.NewCachedQuery` e para o `Request.Cache` do cliente REST.
+
+- Os ids vêm do contexto de autenticação no `ctx` de cada operação. No cliente REST, o
+  `X-Tenant-Id` e o `X-User-Id` definidos em `Request.Headers` têm precedência.
+- `Del` remove só a entrada do tenant ou usuário do `ctx`.
+- `PerTenant` exige um tenant, e `PerUser`, um usuário. Sem ele, as operações do cache retornam
+  `cacheDB.ErrScopeWithoutIdentity`, enquanto o cliente REST e as queries com cache vão à origem
+  sem usar o cache.
 
 ## Retry do cliente REST
 
