@@ -90,7 +90,8 @@ func main() {
 `security.AuthenticationContext` carries the tenant and user of a request. The REST server
 fills it in, handlers read it with `ctx.AuthenticationContext()`, and messaging carries it
 from the producer to the context the consumer receives, where
-`security.GetAuthenticationContext(ctx)` returns it. The REST client does not forward it.
+`security.GetAuthenticationContext(ctx)` returns it. The REST client forwards it only when
+configured to, see [below](#forwarding-it-with-the-rest-client).
 
 Routes with the `AuthenticatedApi` prefix (`/api/`) answer 401 without one:
 
@@ -100,6 +101,30 @@ Routes with the `AuthenticatedApi` prefix (`/api/`) answer 401 without one:
 - **Custom**: `restserver.CustomAuthMiddleware` replaces the default, for example to validate
   a token. It runs on every route: an error answers 401, and a nil context is accepted only
   outside `/api/`.
+
+### Forwarding it with the REST client
+
+Set `PropagateAuthContext` so that the client sends the tenant and user of the request `Ctx` in
+the `X-Tenant-Id` and `X-User-Id` headers:
+
+```go
+client := restclient.NewRestClient(&restclient.RestClientConfig{
+	Name:                 "school-service",
+	BaseURL:              "http://school-service",
+	PropagateAuthContext: true,
+})
+```
+
+It is **off by default**. Turn it on only for clients of internal services, so that these ids
+never reach third-party APIs.
+
+- Without an authentication context, the request is sent without the headers. Empty values are
+  not sent.
+- A header set in `Request.Headers` takes precedence, even if empty.
+- Both headers, including the ones set in `Request.Headers`, are removed when a redirect leaves
+  the original host and port.
+- `Request.Cache` **does not separate tenants or users**. If the response depends on them,
+  include them in the name of the cache.
 
 ## REST client retries
 

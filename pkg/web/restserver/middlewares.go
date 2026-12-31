@@ -24,8 +24,6 @@ import (
 
 const (
 	authorizationHeader = "Authorization"
-	userIDHeader        = "X-User-Id"
-	tenantIDHeader      = "X-Tenant-Id"
 
 	attrHTTPRoute         = "http.route"
 	attrHTTPRequestMethod = "http.request.method"
@@ -73,8 +71,8 @@ func authenticationContextFiberMiddleware() fiber.Handler {
 			return c.Next()
 		}
 
-		tenantID := string(c.Request().Header.Peek(tenantIDHeader))
-		userID := string(c.Request().Header.Peek(userIDHeader))
+		tenantID := string(c.Request().Header.Peek(security.TenantIDHeader))
+		userID := string(c.Request().Header.Peek(security.UserIDHeader))
 		authCtx := security.NewAuthenticationContext(tenantID, userID)
 		if authCtx.Valid() {
 			newCtx := authCtx.SetInContext(c.Context())

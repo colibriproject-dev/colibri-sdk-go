@@ -299,6 +299,9 @@ func (rc *Request[T, E]) newRequest() (*http.Request, error) {
 	}
 
 	rc.addHeadersInRequest(request)
+	if rc.Client.propagateAuthContext {
+		addAuthContextInRequest(request)
+	}
 	if len(rc.MultipartFields) > 0 {
 		request.Header.Add("Content-Type", rc.writer.FormDataContentType())
 	}
