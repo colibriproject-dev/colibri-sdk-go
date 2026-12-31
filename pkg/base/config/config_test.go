@@ -513,3 +513,31 @@ func TestOtelSignalToggles(t *testing.T) {
 		})
 	}
 }
+
+func TestCacheTimeout(t *testing.T) {
+	loadTestEnvs(t)
+	// t.Setenv restores the variable, which other tests do not expect
+	t.Setenv(ENV_CACHE_TIMEOUT_MS, "")
+
+	t.Run("Should return default cache timeout when environment is empty", func(t *testing.T) {
+		assert.NoError(t, Load())
+		assert.Equal(t, 500, CACHE_TIMEOUT_MS)
+	})
+
+	for _, value := range []string{invalidValue, "0", "-1", "1.5"} {
+		t.Run("Should return error when cache timeout is "+value, func(t *testing.T) {
+			t.Setenv(ENV_CACHE_TIMEOUT_MS, value)
+			assert.ErrorContains(t, Load(), ENV_CACHE_TIMEOUT_MS)
+		})
+	}
+
+	t.Run("Should return cache timeout and go back to the default", func(t *testing.T) {
+		t.Setenv(ENV_CACHE_TIMEOUT_MS, "50")
+		assert.NoError(t, Load())
+		assert.Equal(t, 50, CACHE_TIMEOUT_MS)
+
+		t.Setenv(ENV_CACHE_TIMEOUT_MS, "")
+		assert.NoError(t, Load())
+		assert.Equal(t, 500, CACHE_TIMEOUT_MS)
+	})
+}

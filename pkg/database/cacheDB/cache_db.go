@@ -2,6 +2,7 @@ package cacheDB
 
 import (
 	"context"
+	"time"
 
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/config"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/logging"
@@ -15,6 +16,9 @@ type cacheDBObserver struct{}
 
 var instance *redis.Client
 
+// availability guards the operations of the instance.
+var availability *guard
+
 // stopMetrics ends the pool metric callbacks when the connection is closed. It is nil when
 // metrics are disabled.
 var stopMetrics chan struct{}
@@ -26,9 +30,7 @@ func Initialize() {
 		return
 	}
 
-	opts := &redis.Options{Addr: config.CACHE_URI, Password: config.CACHE_PASSWORD}
-
-	redisClient := redis.NewClient(opts)
+	redisClient := newClient()
 
 	if monitoring.UseTracing() {
 		if err := redisotel.InstrumentTracing(redisClient); err != nil {
@@ -38,16 +40,35 @@ func Initialize() {
 
 	stopMetrics = instrumentMetrics(redisClient)
 
-	if _, err := redisClient.Ping(context.Background()).Result(); err != nil {
+	if err := waitForConnection(redisClient, startupTimeout); err != nil {
 		logging.
 			Fatal(context.Background()).
 			Err(err).
 			Msg("An error occurred while trying to connect to the cache database")
 	}
 
+	availability = newGuard(openTimeout, logAvailability)
 	instance = redisClient
 	observer.Attach(cacheDBObserver{})
 	logging.Info(context.Background()).Msg("Cache database connected")
+}
+
+// newClient creates the client with limits for an unavailable cache database, because the ones of
+// go-redis add up to many seconds in each operation.
+func newClient() *redis.Client {
+	timeout := time.Duration(config.CACHE_TIMEOUT_MS) * time.Millisecond
+
+	return redis.NewClient(&redis.Options{
+		Addr:                  config.CACHE_URI,
+		Password:              config.CACHE_PASSWORD,
+		DialTimeout:           timeout,
+		ReadTimeout:           timeout,
+		WriteTimeout:          timeout,
+		PoolTimeout:           timeout,
+		DialerRetries:         1,
+		MaxRetries:            1, // for a connection of the pool that the server has closed
+		ContextTimeoutEnabled: true,
+	})
 }
 
 // instrumentMetrics reports the connection pool metrics (db.client.connections.*) when the
