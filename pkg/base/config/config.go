@@ -35,6 +35,7 @@ const (
 	ENV_CLOUD_AWS_ROLE_ARN    string = "CLOUD_AWS_ROLE_ARN"
 	ENV_CACHE_URI             string = "CACHE_URI"
 	ENV_CACHE_PASSWORD        string = "CACHE_PASSWORD"
+	ENV_CACHE_TIMEOUT_MS      string = "CACHE_TIMEOUT_MS"
 	ENV_SQL_DB_NAME           string = "SQL_DB_NAME"
 	ENV_SQL_DB_HOST           string = "SQL_DB_HOST"
 	ENV_SQL_DB_PORT           string = "SQL_DB_PORT"
@@ -70,12 +71,15 @@ const (
 	SQL_DB_CONNECTION_URI_DEFAULT string = "host=%s port=%s user=%s password=%s dbname=%s application_name='%s' sslmode=%s"
 	VERSION                              = "v0.2.10"
 
+	cacheTimeoutDefault int = 500
+
 	// Errors messages
 	errorEnvironmentNotConfiguredMsg string = "environment is not configured. Set production, sandbox, development or test"
 	errorAppNameNotConfiguredMsg     string = "app name is not configured"
 	errorAppTypeNotConfiguredMsg     string = "app type is not configured. Set service, serverless or cli"
 	errorCloudNotConfiguredMsg       string = "cloud is not configured. Set aws, azure, gcp, firebase or none"
 	errorParsingIntegerMsg           string = "could not parse %s, permitted int value, got %v: %w"
+	errorNotPositiveMsg              string = "invalid %s, permitted int value greater than zero, got %d"
 	errorParsingBooleanMsg           string = "could not parse %s, permitted 'true' or 'false', got %v: %w"
 )
 
@@ -121,6 +125,9 @@ var (
 
 	CACHE_URI      = ""
 	CACHE_PASSWORD = ""
+	// CACHE_TIMEOUT_MS limits, in milliseconds, each step of a cache operation: to connect, to
+	// wait for a free connection, to write and to read.
+	CACHE_TIMEOUT_MS = cacheTimeoutDefault
 
 	CORS_ALLOW_ORIGINS     = "*"
 	CORS_ALLOW_METHODS     = "OPTIONS, GET, POST, PUT, PATCH, DELETE"
@@ -209,6 +216,12 @@ func Load() error {
 
 	CACHE_URI = os.Getenv(ENV_CACHE_URI)
 	CACHE_PASSWORD = os.Getenv(ENV_CACHE_PASSWORD)
+	if err := convertIntEnvWithDefault(&CACHE_TIMEOUT_MS, ENV_CACHE_TIMEOUT_MS, cacheTimeoutDefault); err != nil {
+		return err
+	}
+	if CACHE_TIMEOUT_MS <= 0 {
+		return fmt.Errorf(errorNotPositiveMsg, ENV_CACHE_TIMEOUT_MS, CACHE_TIMEOUT_MS)
+	}
 
 	SQL_DB_NAME = os.Getenv(ENV_SQL_DB_NAME)
 	SQL_DB_CONNECTION_URI = fmt.Sprintf(SQL_DB_CONNECTION_URI_DEFAULT,

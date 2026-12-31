@@ -194,6 +194,9 @@ func (c *Cache[T]) Set(ctx context.Context, data any) error {
 
 // Del delete data in cachedDB.
 //
+// It always tries to reach the cache database, even when the other operations return
+// ErrUnavailable. If it fails, the entry may still be there, to be found until its TTL ends.
+//
 // ctx: The context for the cache operation.
 // Returns an error.
 func (c *Cache[T]) Del(ctx context.Context) error {
@@ -302,7 +305,11 @@ func (c *Cache[T]) get(ctx context.Context) ([]byte, error) {
 	}
 
 	for {
-		result, err := instance.Get(ctx, key).Bytes()
+		var result []byte
+		err := availability.run(ctx, func() (err error) {
+			result, err = instance.Get(ctx, key).Bytes()
+			return err
+		})
 		if err != nil {
 			if err.Error() == errRedisNil {
 				return nil, nil
@@ -329,7 +336,9 @@ func (c *Cache[T]) set(ctx context.Context, data []byte) error {
 	}
 
 	for {
-		err := instance.Set(ctx, key, data, c.ttl).Err()
+		err := availability.run(ctx, func() error {
+			return instance.Set(ctx, key, data, c.ttl).Err()
+		})
 		if err != nil {
 			if c.isErrRedisMoved(err) {
 				c.reconnectInstanceAfterError(err)

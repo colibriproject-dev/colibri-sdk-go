@@ -177,6 +177,26 @@ err := request.DelCache() // remove só a entrada desta requisição
   a entrada seja escolhida com `cache.WithRequest(partes...)`.
 - **`sqlDB.NewCachedQuery`** não tem suporte: a query sempre vai ao banco.
 
+## Cache indisponível
+
+Com o Redis indisponível, o cliente REST e as queries com cache do `sqlDB` vão à origem, e o cache
+volta a ser usado sozinho quando o Redis retorna.
+
+- **Limite**: `CACHE_TIMEOUT_MS`, 500 por padrão, vale para cada etapa de uma operação: conectar,
+  esperar uma conexão livre, gravar e ler. Uma operação é tentada no máximo duas vezes. Se o Redis
+  costuma levar mais do que isso, como em entradas muito grandes, aumente o valor.
+- **Circuit breaker**: após 3 falhas de conexão ou timeouts seguidos, `One`, `Many` e `Set`
+  retornam `cacheDB.ErrUnavailable` por 10 segundos, sem esperar. Ele é compartilhado por todos os
+  caches, e o log tem uma linha quando ele abre e outra quando o cache volta a ficar disponível.
+- **`Del`** e `Request.DelCache` sempre tentam, e retornam um erro se falharem. **Trate-o**: a
+  entrada antiga pode continuar no Redis e voltar a ser servida até o fim do TTL.
+- **Contexto**: o prazo do `ctx` também limita as operações, e atingi-lo enquanto se espera o Redis
+  conta como falha, mas cancelar o `ctx` não. Até o circuit breaker abrir, um prazo menor que os
+  limites acima pode acabar antes da chamada à origem. Prazos curtos demais até para um Redis
+  saudável também podem abri-lo.
+- **Inicialização**: `cacheDB.Initialize` espera o Redis por até 5 segundos e, depois disso, encerra
+  a aplicação.
+
 ## Retry do cliente REST
 
 `RestClientConfig.Retries` define quantas tentativas extras uma chamada com falha recebe, e
