@@ -31,8 +31,11 @@ package restclient
 // X-User-Id headers. It is off by default: turn it on only for internal services, never for
 // third-party APIs. Empty values are not sent, a header set in Request.Headers takes precedence,
 // even if empty, and both headers are removed when a redirect leaves the original host and port.
-// Request.Cache does not separate tenants or users: include them in the name of the cache if the
-// response depends on them.
+//
+// Cache: Request.Cache shares its entry between tenants and users, with PropagateAuthContext too.
+// If the response depends on them, create it with PerTenant or PerUser. The ids come from
+// Request.Headers or, without them, from the authentication context; if the required one is
+// missing, the request is sent without using the cache.
 type RestClientConfig struct {
 	Name                 string
 	BaseURL              string

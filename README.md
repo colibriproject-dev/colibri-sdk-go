@@ -123,8 +123,26 @@ never reach third-party APIs.
 - A header set in `Request.Headers` takes precedence, even if empty.
 - Both headers, including the ones set in `Request.Headers`, are removed when a redirect leaves
   the original host and port.
-- `Request.Cache` **does not separate tenants or users**. If the response depends on them,
-  include them in the name of the cache.
+- `Request.Cache` **does not separate tenants or users** by default, see [below](#cache-per-tenant-or-user).
+
+### Cache per tenant or user
+
+A cache has a single entry, shared by every tenant and user. If the data depends on them, choose
+a scope when creating it:
+
+```go
+cacheDB.NewCache[Settings]("settings", time.Hour).PerTenant() // one entry per tenant
+cacheDB.NewCache[Profile]("profile", time.Hour).PerUser()     // one per tenant and user
+```
+
+This works for direct use, for `sqlDB.NewCachedQuery` and for `Request.Cache` of the REST client.
+
+- The ids come from the authentication context in the `ctx` of each operation. In the REST
+  client, the `X-Tenant-Id` and `X-User-Id` set in `Request.Headers` take precedence.
+- `Del` removes only the entry of the tenant or user in the `ctx`.
+- `PerTenant` requires a tenant, and `PerUser` a user. Without it, cache operations return
+  `cacheDB.ErrScopeWithoutIdentity`, while the REST client and the cached queries go to the
+  source without using the cache.
 
 ## REST client retries
 

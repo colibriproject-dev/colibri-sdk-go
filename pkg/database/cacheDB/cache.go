@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/config"
+	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/security"
 )
 
 const (
@@ -16,10 +18,24 @@ const (
 	errRedisMoved string = "MOVED"
 )
 
+// ErrScopeWithoutIdentity is returned by a cache created with PerTenant or PerUser when the
+// context does not identify the tenant or user. The cache is neither read nor changed.
+var ErrScopeWithoutIdentity = errors.New("cache scope without the tenant or user in the context")
+
+// scope defines who shares an entry of the cache.
+type scope uint8
+
+const (
+	scopeShared scope = iota
+	scopeTenant
+	scopeUser
+)
+
 // Cache struct
 type Cache[T any] struct {
-	name string
-	ttl  time.Duration
+	name  string
+	ttl   time.Duration
+	scope scope
 }
 
 // NewCache creates a new pointer to Cache struct.
@@ -27,9 +43,34 @@ type Cache[T any] struct {
 // Parameters:
 // - name: a string representing the name of the cache.
 // - ttl: a time.Duration representing the time to live for the cache items.
-// Returns a pointer to Cache[T].
+// Returns a pointer to Cache[T]. Its entry is shared by all tenants and users, see PerTenant and
+// PerUser to separate them.
 func NewCache[T any](name string, ttl time.Duration) *Cache[T] {
-	return &Cache[T]{name, ttl}
+	return &Cache[T]{name: name, ttl: ttl}
+}
+
+// PerTenant returns a copy of the cache with one entry for each tenant.
+//
+// The tenant comes from the security.AuthenticationContext in the context of each operation,
+// Del included, which removes only the entry of that tenant. Without a tenant, the operations
+// return ErrScopeWithoutIdentity.
+func (c *Cache[T]) PerTenant() *Cache[T] {
+	return c.withScope(scopeTenant)
+}
+
+// PerUser returns a copy of the cache with one entry for each user of each tenant.
+//
+// It works like PerTenant, but it is the user that is required: users without a tenant have
+// entries of their own.
+func (c *Cache[T]) PerUser() *Cache[T] {
+	return c.withScope(scopeUser)
+}
+
+func (c *Cache[T]) withScope(scope scope) *Cache[T] {
+	scoped := *c
+	scoped.scope = scope
+
+	return &scoped
 }
 
 // Many retrieves multiple items of type T from the cache.
@@ -136,6 +177,34 @@ func (c *Cache[T]) getNamePrefixed() string {
 	return fmt.Sprintf("%s::%s", config.APP_NAME, c.name)
 }
 
+// getKey returns the key of the entry, which includes the tenant and user required by the scope.
+//
+// The ids are escaped, so that they cannot contain the separator and different tenants and users
+// never have the same key.
+// Returns ErrScopeWithoutIdentity if the context does not have the id that the scope requires.
+func (c *Cache[T]) getKey(ctx context.Context) (string, error) {
+	if c.scope == scopeShared {
+		return c.getNamePrefixed(), nil
+	}
+
+	authCtx := security.GetAuthenticationContext(ctx)
+	if authCtx == nil {
+		return "", ErrScopeWithoutIdentity
+	}
+
+	tenantID, userID := authCtx.GetTenantID(), authCtx.GetUserID()
+	key := fmt.Sprintf("%s::tenant:%s", c.getNamePrefixed(), url.QueryEscape(tenantID))
+
+	switch {
+	case c.scope == scopeTenant && tenantID != "":
+		return key, nil
+	case c.scope == scopeUser && userID != "":
+		return fmt.Sprintf("%s::user:%s", key, url.QueryEscape(userID)), nil
+	default:
+		return "", ErrScopeWithoutIdentity
+	}
+}
+
 // isErrRedisMoved checks if the error contains the string "MOVED".
 //
 // Parameter:
@@ -159,8 +228,13 @@ func (c *Cache[T]) reconnectInstanceAfterError(err error) {
 // ctx: The context for the cache operation.
 // Returns a byte slice and an error.
 func (c *Cache[T]) get(ctx context.Context) ([]byte, error) {
+	key, err := c.getKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	for {
-		result, err := instance.Get(ctx, c.getNamePrefixed()).Bytes()
+		result, err := instance.Get(ctx, key).Bytes()
 		if err != nil {
 			if err.Error() == errRedisNil {
 				return nil, nil
@@ -181,8 +255,13 @@ func (c *Cache[T]) get(ctx context.Context) ([]byte, error) {
 // data: The data to be saved in the cache.
 // Returns an error.
 func (c *Cache[T]) set(ctx context.Context, data []byte) error {
+	key, err := c.getKey(ctx)
+	if err != nil {
+		return err
+	}
+
 	for {
-		err := instance.Set(ctx, c.getNamePrefixed(), data, c.ttl).Err()
+		err := instance.Set(ctx, key, data, c.ttl).Err()
 		if err != nil {
 			if c.isErrRedisMoved(err) {
 				c.reconnectInstanceAfterError(err)
@@ -200,8 +279,13 @@ func (c *Cache[T]) set(ctx context.Context, data []byte) error {
 // ctx: The context for the cache operation.
 // Returns an error.
 func (c *Cache[T]) del(ctx context.Context) error {
+	key, err := c.getKey(ctx)
+	if err != nil {
+		return err
+	}
+
 	for {
-		err := instance.Del(ctx, c.getNamePrefixed()).Err()
+		err := instance.Del(ctx, key).Err()
 		if err != nil {
 			if c.isErrRedisMoved(err) {
 				c.reconnectInstanceAfterError(err)

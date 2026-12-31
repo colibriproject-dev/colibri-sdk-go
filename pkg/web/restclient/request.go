@@ -72,7 +72,7 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 	}
 
 	if rc.hasCache() {
-		data, _ := rc.Cache.One(rc.Ctx)
+		data, _ := rc.Cache.One(contextWithSentIDs(rc.Ctx, rc.Headers))
 		if data != nil {
 			return newResponseData[T, E](http.StatusNotModified, nil, data, nil, nil)
 		}
@@ -84,7 +84,7 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 		response, retryable = rc.execute()
 		if response.HasSuccess() {
 			if rc.hasCache() {
-				rc.Cache.Set(rc.Ctx, response.SuccessBody())
+				rc.Cache.Set(contextWithSentIDs(rc.Ctx, rc.Headers), response.SuccessBody())
 			}
 			break
 		}

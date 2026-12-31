@@ -1,6 +1,7 @@
 package restclient
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,6 +27,27 @@ func addHeaderIfAbsent(header http.Header, name, value string) {
 	if value != "" && len(header.Values(name)) == 0 {
 		header.Set(name, value)
 	}
+}
+
+// contextWithSentIDs returns the context for the cache of a request. A tenant or user in the
+// headers of the caller replaces the one in the context, as in the request that is sent, so that
+// a response is never stored in the entry of another tenant or user.
+func contextWithSentIDs(ctx context.Context, headers map[string]string) context.Context {
+	var sent security.AuthenticationContext
+	if authCtx := security.GetAuthenticationContext(ctx); authCtx != nil {
+		sent = *authCtx
+	}
+
+	for name, value := range headers {
+		switch http.CanonicalHeaderKey(name) {
+		case security.TenantIDHeader:
+			sent.TenantID = value
+		case security.UserIDHeader:
+			sent.UserID = value
+		}
+	}
+
+	return sent.SetInContext(ctx)
 }
 
 // removeAuthContextFromOtherHost removes the tenant and user from a redirect once the chain has

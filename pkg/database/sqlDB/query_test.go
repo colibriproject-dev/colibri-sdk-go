@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/security"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/base/test"
 	"github.com/colibriproject-dev/colibri-sdk-go/pkg/database/cacheDB"
 )
@@ -249,4 +250,38 @@ func TestCachedQuery(t *testing.T) {
 		assert.Equal(t, "ADMIN USER", result[0].Name)
 		assert.NoError(t, cacheDelErr)
 	})
+}
+
+func TestCachedQueryPerTenant(t *testing.T) {
+	InitializeSqlDBTest()
+	test.InitializeCacheDBTest()
+	cacheDB.Initialize()
+
+	cache := cacheDB.NewCache[User]("TestCachedQueryPerTenant", time.Hour).PerTenant()
+	tenantA := security.NewAuthenticationContext("a", "user").SetInContext(t.Context())
+	tenantB := security.NewAuthenticationContext("b", "user").SetInContext(t.Context())
+	t.Cleanup(func() {
+		_ = cache.Del(security.NewAuthenticationContext("a", "user").SetInContext(context.Background()))
+		_ = cache.Del(security.NewAuthenticationContext("b", "user").SetInContext(context.Background()))
+	})
+
+	find := func(ctx context.Context, name string) string {
+		result, err := NewCachedQuery(ctx, cache, query_base+" WHERE u.name = $1", name).One()
+		assert.NoError(t, err)
+		if !assert.NotNil(t, result) {
+			return ""
+		}
+		return result.Name
+	}
+
+	assert.Equal(t, "ADMIN USER", find(tenantA, "ADMIN USER"))
+	assert.Equal(t, "OTHER USER", find(tenantB, "OTHER USER"))
+
+	// the names are swapped: only the cache can answer with the previous ones
+	assert.Equal(t, "ADMIN USER", find(tenantA, "OTHER USER"))
+	assert.Equal(t, "OTHER USER", find(tenantB, "ADMIN USER"))
+
+	// without a tenant the query always goes to the database
+	assert.Equal(t, "ADMIN USER", find(t.Context(), "ADMIN USER"))
+	assert.Equal(t, "OTHER USER", find(t.Context(), "OTHER USER"))
 }
