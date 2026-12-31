@@ -1,6 +1,7 @@
 package restclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/mercari/go-circuitbreaker"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -106,6 +108,148 @@ func TestCircuitBreakerState(t *testing.T) {
 			assert.NoError(t, call(t, client, http.MethodGet).Error())
 			assert.EqualValues(t, 6, transport.calls.Load())
 		})
+	})
+}
+
+// hang is a service that never answers.
+func hang(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+// timedCall returns how long a call took and its error.
+func timedCall(ctx context.Context, client *RestClient) (time.Duration, error) {
+	start := time.Now()
+	err := Request[any, any]{Ctx: ctx, Client: client, HttpMethod: http.MethodGet}.Call().Error()
+	return time.Since(start), err
+}
+
+func TestCircuitBreakerSlowFailures(t *testing.T) {
+	t.Run("Should open with consecutive timeouts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			client, transport := newRetryTestClient(0, 0, hang)
+
+			for range 5 {
+				elapsed, err := timedCall(t.Context(), client)
+				assert.ErrorIs(t, err, context.DeadlineExceeded)
+				assert.Equal(t, time.Second, elapsed)
+			}
+
+			elapsed, err := timedCall(t.Context(), client)
+			assert.EqualError(t, err, errServiceNotAvailable)
+			assert.Zero(t, elapsed)
+			assert.EqualValues(t, 5, transport.calls.Load())
+		})
+	})
+
+	t.Run("Should open with failures that are far apart", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			client, transport := newRetryTestClient(0, 0, respondWith(http.StatusServiceUnavailable, ""))
+
+			for range 5 {
+				time.Sleep(time.Hour)
+				_, err := timedCall(t.Context(), client)
+				assert.Error(t, err)
+			}
+
+			_, err := timedCall(t.Context(), client)
+			assert.EqualError(t, err, errServiceNotAvailable)
+			assert.EqualValues(t, 5, transport.calls.Load())
+		})
+	})
+
+	t.Run("Should restart the count with a success between timeouts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			calls := 0
+			client, transport := newRetryTestClient(0, 0, func(req *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 5 {
+					return respond(req, http.StatusOK, "{}")
+				}
+				return hang(req)
+			})
+
+			for range 9 {
+				_, _ = timedCall(t.Context(), client)
+			}
+
+			assert.EqualValues(t, 9, transport.calls.Load())
+		})
+	})
+}
+
+func TestCircuitBreakerIgnoresContextEnd(t *testing.T) {
+	for name, newContext := range map[string]func(context.Context) (context.Context, context.CancelFunc){
+		"expires": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, 500*time.Millisecond)
+		},
+		"is canceled": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(500*time.Millisecond, cancel)
+			return ctx, cancel
+		},
+	} {
+		t.Run("Should neither count nor restart the count when the context "+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, transport := newRetryTestClient(0, 0, hang)
+
+				for range 4 {
+					_, _ = timedCall(t.Context(), client)
+				}
+				for range 5 {
+					ctx, cancel := newContext(t.Context())
+					elapsed, err := timedCall(ctx, client)
+					cancel()
+					assert.Error(t, err)
+					assert.Equal(t, 500*time.Millisecond, elapsed)
+				}
+				assert.EqualValues(t, 9, transport.calls.Load())
+
+				_, _ = timedCall(t.Context(), client)
+				_, err := timedCall(t.Context(), client)
+				assert.EqualError(t, err, errServiceNotAvailable)
+				assert.EqualValues(t, 10, transport.calls.Load())
+			})
+		})
+	}
+}
+
+func TestCircuitBreakerResetInterval(t *testing.T) {
+	// callAfter makes 4 failing calls, waits, and makes 2 more. It returns how many were sent.
+	callAfter := func(t *testing.T, resetInSeconds uint, wait time.Duration) (sent int32) {
+		synctest.Test(t, func(t *testing.T) {
+			client := NewRestClient(&RestClientConfig{
+				Name:                         "reset",
+				BaseURL:                      "http://reset.test",
+				CircuitBreakerResetInSeconds: resetInSeconds,
+			})
+			// the goroutine of the interval only ends when the circuit breaker leaves the closed state
+			defer client.cb.SetState(circuitbreaker.StateHalfOpen)
+			transport := &countingTransport{next: respondWith(http.StatusServiceUnavailable, "")}
+			client.client.Transport = transport
+
+			for i := range 6 {
+				if i == 4 {
+					time.Sleep(wait)
+				}
+				Request[any, any]{Ctx: t.Context(), Client: client, HttpMethod: http.MethodGet}.Call()
+			}
+			sent = transport.calls.Load()
+		})
+
+		return sent
+	}
+
+	t.Run("Should not restart the count by default", func(t *testing.T) {
+		assert.EqualValues(t, 5, callAfter(t, 0, time.Hour))
+	})
+
+	t.Run("Should keep the count before the interval", func(t *testing.T) {
+		assert.EqualValues(t, 5, callAfter(t, 60, 59*time.Second))
+	})
+
+	t.Run("Should restart the count after the interval", func(t *testing.T) {
+		assert.EqualValues(t, 6, callAfter(t, 60, 61*time.Second))
 	})
 }
 

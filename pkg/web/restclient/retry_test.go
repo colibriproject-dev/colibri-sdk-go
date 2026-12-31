@@ -62,8 +62,7 @@ func respondWith(status int, body string) roundTripFunc {
 }
 
 // newRetryTestClient replaces the network with next, so that tests can run on the fake clock
-// of synctest. Call it outside the synctest bubble: the circuit breaker starts a goroutine
-// that never ends, which the bubble would report as a deadlock.
+// of synctest, inside or outside its bubble.
 func newRetryTestClient(retries uint8, sleep uint, next roundTripFunc) (*RestClient, *countingTransport) {
 	client := NewRestClient(&RestClientConfig{
 		Name:                "retry",
