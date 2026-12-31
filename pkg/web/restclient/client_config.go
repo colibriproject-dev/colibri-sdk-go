@@ -18,6 +18,11 @@ package restclient
 // its own Timeout, so a call can take up to (Retries+1)*Timeout + Retries*RetrySleepInSeconds.
 // Retries multiply along a chain of services: with Retries 2 in two of them, one call can become
 // 9 in the last one, so prefer to retry in a single layer.
+//
+// Circuit breaker: 5 consecutive failures open it, and calls then fail with "service not
+// available", without reaching the server, for 10 seconds. A failure is an attempt that ends in
+// a 5xx status code or without a valid response. A 4xx is not one, 408 and 429 included. The
+// count is shared by every call of the client, and each retry adds to it.
 type RestClientConfig struct {
 	Name                string
 	BaseURL             string

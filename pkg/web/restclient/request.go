@@ -330,8 +330,14 @@ func (rc *Request[T, E]) execute() (response ResponseData[T, E], retryable bool)
 	body := &readErrorRecorder{ReadCloser: resp.Body}
 	resp.Body = body
 	if !statusCodeIsOK(resp) {
-		errBody, err := processErrorResponse[E](resp)
-		return newResponseData[T, E](resp.StatusCode, resp.Header, nil, errBody, err), slices.Contains(retryableStatusCodes, resp.StatusCode)
+		errBody, respErr := processErrorResponse[E](resp)
+		// err is what the circuit breaker sees. Only a 5xx is a failure of the service: with a
+		// 4xx it is answering, and a few not found in a row must not block it.
+		if resp.StatusCode >= http.StatusInternalServerError {
+			err = respErr
+		}
+
+		return newResponseData[T, E](resp.StatusCode, resp.Header, nil, errBody, respErr), slices.Contains(retryableStatusCodes, resp.StatusCode)
 	}
 
 	decodedResponse, err := decodeResponse[T](resp)
