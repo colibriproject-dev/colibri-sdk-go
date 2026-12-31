@@ -111,28 +111,31 @@ func TestCircuitBreakerState(t *testing.T) {
 	})
 }
 
-func TestCircuitBreakerSlowFailures(t *testing.T) {
-	hang := func(req *http.Request) (*http.Response, error) {
-		<-req.Context().Done()
-		return nil, req.Context().Err()
-	}
-	call := func(ctx context.Context, client *RestClient) (time.Duration, error) {
-		start := time.Now()
-		err := Request[any, any]{Ctx: ctx, Client: client, HttpMethod: http.MethodGet}.Call().Error()
-		return time.Since(start), err
-	}
+// hang is a service that never answers.
+func hang(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
 
+// timedCall returns how long a call took and its error.
+func timedCall(ctx context.Context, client *RestClient) (time.Duration, error) {
+	start := time.Now()
+	err := Request[any, any]{Ctx: ctx, Client: client, HttpMethod: http.MethodGet}.Call().Error()
+	return time.Since(start), err
+}
+
+func TestCircuitBreakerSlowFailures(t *testing.T) {
 	t.Run("Should open with consecutive timeouts", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			client, transport := newRetryTestClient(0, 0, hang)
 
 			for range 5 {
-				elapsed, err := call(t.Context(), client)
+				elapsed, err := timedCall(t.Context(), client)
 				assert.ErrorIs(t, err, context.DeadlineExceeded)
 				assert.Equal(t, time.Second, elapsed)
 			}
 
-			elapsed, err := call(t.Context(), client)
+			elapsed, err := timedCall(t.Context(), client)
 			assert.EqualError(t, err, errServiceNotAvailable)
 			assert.Zero(t, elapsed)
 			assert.EqualValues(t, 5, transport.calls.Load())
@@ -145,11 +148,11 @@ func TestCircuitBreakerSlowFailures(t *testing.T) {
 
 			for range 5 {
 				time.Sleep(time.Hour)
-				_, err := call(t.Context(), client)
+				_, err := timedCall(t.Context(), client)
 				assert.Error(t, err)
 			}
 
-			_, err := call(t.Context(), client)
+			_, err := timedCall(t.Context(), client)
 			assert.EqualError(t, err, errServiceNotAvailable)
 			assert.EqualValues(t, 5, transport.calls.Load())
 		})
@@ -167,13 +170,15 @@ func TestCircuitBreakerSlowFailures(t *testing.T) {
 			})
 
 			for range 9 {
-				_, _ = call(t.Context(), client)
+				_, _ = timedCall(t.Context(), client)
 			}
 
 			assert.EqualValues(t, 9, transport.calls.Load())
 		})
 	})
+}
 
+func TestCircuitBreakerIgnoresContextEnd(t *testing.T) {
 	for name, newContext := range map[string]func(context.Context) (context.Context, context.CancelFunc){
 		"expires": func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, 500*time.Millisecond)
@@ -189,19 +194,19 @@ func TestCircuitBreakerSlowFailures(t *testing.T) {
 				client, transport := newRetryTestClient(0, 0, hang)
 
 				for range 4 {
-					_, _ = call(t.Context(), client)
+					_, _ = timedCall(t.Context(), client)
 				}
 				for range 5 {
 					ctx, cancel := newContext(t.Context())
-					elapsed, err := call(ctx, client)
+					elapsed, err := timedCall(ctx, client)
 					cancel()
 					assert.Error(t, err)
 					assert.Equal(t, 500*time.Millisecond, elapsed)
 				}
 				assert.EqualValues(t, 9, transport.calls.Load())
 
-				_, _ = call(t.Context(), client)
-				_, err := call(t.Context(), client)
+				_, _ = timedCall(t.Context(), client)
+				_, err := timedCall(t.Context(), client)
 				assert.EqualError(t, err, errServiceNotAvailable)
 				assert.EqualValues(t, 10, transport.calls.Load())
 			})
