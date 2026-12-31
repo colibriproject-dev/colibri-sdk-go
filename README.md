@@ -226,6 +226,15 @@ and calls fail with `service not available` without reaching the server.
   success with an invalid body).
 - **Does not count**: any 4xx, including 408 and 429, because the service is answering, and a
   request that is never sent because its URL, method, header or body is invalid.
+- **Context**: an attempt interrupted because the `ctx` of the request ended does not count either.
+  If the `ctx` always ends before `Timeout`, a service that hangs does not open the circuit breaker.
+- **Restarting the count**: a success or a 4xx does it. By default, the time does not matter: the
+  failures can be slow or far apart.
+- **`CircuitBreakerResetInSeconds`**: optional, in `RestClientConfig`. Also restarts the count at each
+  interval, so that old failures are forgotten. It is a fixed cycle, which can restart in the middle
+  of a sequence of failures. Use a value well above the time of 5 consecutive failures: with
+  `Timeout: 10`, they take 50 seconds, plus the waits between retries, and with a shorter interval
+  a service that hangs may never open the circuit breaker.
 
 The count is shared by every call of the client, whatever the path, and each retry adds to it.
 Use one client per service, so that a failing one does not block the others.

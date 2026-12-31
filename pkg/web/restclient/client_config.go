@@ -8,6 +8,8 @@ package restclient
 // RetrySleepInSeconds: The time to wait between attempts in seconds
 // ProxyURL: The URL of the proxy server to use for requests (e.g., "http://proxy.example.com:8080")
 // PropagateAuthContext: Whether to send the authentication context, see below
+// CircuitBreakerResetInSeconds: The interval to restart the count of failures, see the circuit
+// breaker below. 0, the default, disables it
 //
 // Retry policy: only GET, HEAD, OPTIONS and TRACE requests are retried, and only after a
 // transport error (such as a timeout or a refused connection, even while reading the response
@@ -23,8 +25,13 @@ package restclient
 // Circuit breaker: 5 consecutive failures open it, and calls then fail with "service not
 // available", without reaching the server, for 10 seconds. A failure is an attempt that ends in
 // a 5xx status code or without a valid response. A 4xx is not one, 408 and 429 included, and
-// neither is a request that is never sent because its URL, method, header or body is invalid.
-// The count is shared by every call of the client, and each retry adds to it.
+// neither is a request that is never sent because its URL, method, header or body is invalid, or
+// an attempt interrupted because the request context ended. The count is shared by every call of
+// the client, and each retry adds to it. A success or a 4xx restarts it, and the time between the
+// failures does not matter, unless CircuitBreakerResetInSeconds is set: the count then also
+// restarts at each interval, even in the middle of a sequence of failures. Use a value well above
+// the time that 5 consecutive failures take, with their Timeout and RetrySleepInSeconds, otherwise
+// a service that hangs may never open the circuit breaker.
 //
 // Authentication context: with PropagateAuthContext, the tenant and user of the
 // security.AuthenticationContext in the request context are sent in the X-Tenant-Id and
@@ -48,4 +55,6 @@ type RestClientConfig struct {
 	RetrySleepInSeconds  uint
 	ProxyURL             string
 	PropagateAuthContext bool
+
+	CircuitBreakerResetInSeconds uint
 }

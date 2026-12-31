@@ -66,6 +66,7 @@ func NewRestClient(config *RestClientConfig) *RestClient {
 		cb: circuitbreaker.New(
 			circuitbreaker.WithOpenTimeout(time.Second*10),
 			circuitbreaker.WithTripFunc(circuitbreaker.NewTripFuncConsecutiveFailures(5)),
+			circuitbreaker.WithCounterResetInterval(getCircuitBreakerReset(config)),
 			circuitbreaker.WithOnStateChangeHookFn(func(oldState, newState circuitbreaker.State) {
 				logging.
 					Info(context.Background()).
@@ -73,6 +74,19 @@ func NewRestClient(config *RestClientConfig) *RestClient {
 			}),
 		),
 	}
+}
+
+// getCircuitBreakerReset returns the interval in which the circuit breaker restarts its count of
+// failures, which is negative to never do it.
+//
+// It is always set, because the default of the library is 1 second, and then slow failures, such
+// as timeouts, would never open the circuit breaker.
+func getCircuitBreakerReset(config *RestClientConfig) time.Duration {
+	if config.CircuitBreakerResetInSeconds == 0 {
+		return -1
+	}
+
+	return time.Duration(config.CircuitBreakerResetInSeconds) * time.Second
 }
 
 // getTransport returns a new http.RoundTripper based on the provided configuration.

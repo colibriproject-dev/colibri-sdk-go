@@ -229,6 +229,15 @@ chamadas falham com `service not available` sem chegar ao servidor.
   com corpo inválido).
 - **Não conta**: qualquer 4xx, incluindo 408 e 429, porque o serviço está respondendo, nem uma
   requisição que não chega a ser enviada porque a URL, o método, um header ou o body é inválido.
+- **Contexto**: uma tentativa interrompida porque o `ctx` da requisição terminou também não conta.
+  Se o `ctx` sempre termina antes do `Timeout`, um serviço travado não abre o circuit breaker.
+- **Reinício da contagem**: acontece com um sucesso ou um 4xx. Por padrão, o tempo não importa: as
+  falhas podem ser lentas ou espaçadas.
+- **`CircuitBreakerResetInSeconds`**: opcional, no `RestClientConfig`. Também reinicia a contagem a
+  cada intervalo, para esquecer falhas antigas. É um ciclo fixo, que pode reiniciar no meio de uma
+  sequência de falhas. Use um valor bem maior que o tempo de 5 falhas seguidas: com `Timeout: 10`,
+  elas levam 50 segundos, mais as esperas entre tentativas, e com um intervalo menor um serviço
+  travado pode nunca abrir o circuit breaker.
 
 A contagem é compartilhada por todas as chamadas do client, qualquer que seja a rota, e cada
 nova tentativa soma. Use um client por serviço, para que um com falha não bloqueie os outros.
