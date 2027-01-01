@@ -167,9 +167,10 @@ err := request.DelCache() // remove só a entrada desta requisição
 - **Métodos**: qualquer método pode ser respondido pelo cache. Um `POST` ou `DELETE` encontrado
   nele **não é enviado**, então defina `Cache` só onde isso for desejado, como em uma requisição
   de token.
-- **Status**: uma resposta vinda do cache, com ou sem `PerRequest`, tem status **304**, e não o
-  original. Verifique-a com `HasError()` ou `HasSuccess()`: comparar com 200, ou usar
-  `IsSuccessfulResponse()`, a trata como falha, com `Error()` nulo.
+- **Resposta**: com ou sem `PerRequest`, uma resposta vinda do cache tem o status da original, e
+  `FromCache()` é verdadeiro. Seus `Headers()` são nulos, porque não são guardados. Até a v0.2.10
+  o status era sempre 304: troque as comparações com ele por `FromCache()`. As entradas gravadas
+  por essas versões têm status 200 até expirarem.
 - **Multipart**: essas requisições são sempre enviadas, sem usar o cache.
 - **Invalidação**: `Request.DelCache` remove a entrada de uma requisição igual. Não há como
   remover as entradas de todas as requisições de uma vez: elas expiram com o TTL.

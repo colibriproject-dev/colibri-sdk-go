@@ -166,9 +166,10 @@ err := request.DelCache() // removes only the entry of this request
   or `Authorization`, use caches with different names.
 - **Methods**: any method can be answered by the cache. A `POST` or `DELETE` found in it is
   **not sent**, so set `Cache` only where that is intended, such as a token request.
-- **Status**: a response from the cache, with or without `PerRequest`, has status **304**, not the
-  original one. Check it with `HasError()` or `HasSuccess()`: comparing with 200, or using
-  `IsSuccessfulResponse()`, treats it as a failure, with a nil `Error()`.
+- **Response**: with or without `PerRequest`, a response from the cache has the status of the
+  original one, and `FromCache()` is true. Its `Headers()` are nil, because they are not stored.
+  Up to v0.2.10 the status was always 304: replace comparisons with it by `FromCache()`. Entries
+  stored by those versions have status 200 until they expire.
 - **Multipart** requests are always sent, without using the cache.
 - **Invalidation**: `Request.DelCache` removes the entry of an equal request. There is no way to
   remove the entries of all requests at once: they expire with the TTL.
