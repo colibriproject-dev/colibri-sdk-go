@@ -37,7 +37,15 @@ func (f *fiberWebContext) RequestHeaders() map[string][]string {
 	headers := make(map[string][]string)
 
 	f.ctx.Request().Header.VisitAll(func(key, value []byte) {
-		headers[string(key)] = strings.Split(string(value), ";")
+		name := string(key)
+		values := strings.Split(string(value), ";")
+
+		// A repeated header keeps every value, and the first must be the one RequestHeader
+		// returns. It skips empty lines before the first value, so they are dropped here too.
+		if previous := headers[name]; len(previous) > 1 || (len(previous) == 1 && previous[0] != "") {
+			values = append(previous, values...)
+		}
+		headers[name] = values
 	})
 
 	return headers
