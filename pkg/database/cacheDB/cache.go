@@ -1,12 +1,15 @@
 package cacheDB
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +20,10 @@ import (
 const (
 	errRedisNil   string = "redis: nil"
 	errRedisMoved string = "MOVED"
+
+	// statusPrefix starts an entry whose status is not 200, followed by the status, a line break
+	// and the JSON. No JSON starts like this, so it is never confused with an entry without status.
+	statusPrefix string = "colibri:status="
 )
 
 // ErrScopeWithoutIdentity is returned by a cache created with PerTenant or PerUser when the
@@ -141,6 +148,11 @@ func (c *Cache[T]) Many(ctx context.Context) ([]T, error) {
 		return nil, nil
 	}
 
+	_, result, err = splitStatus(result)
+	if err != nil {
+		return nil, err
+	}
+
 	list := make([]T, 0)
 	if err = json.Unmarshal(result, &list); err != nil {
 		return nil, err
@@ -154,24 +166,39 @@ func (c *Cache[T]) Many(ctx context.Context) ([]T, error) {
 // ctx: The context for the cache operation.
 // Returns a pointer to the retrieved item of type T and an error.
 func (c *Cache[T]) One(ctx context.Context) (*T, error) {
+	model, _, err := c.OneWithStatus(ctx)
+	return model, err
+}
+
+// OneWithStatus retrieves a single item of type T from the cache and the HTTP status stored with it.
+//
+// ctx: The context for the cache operation.
+// Returns a pointer to the retrieved item of type T, its status and an error. The status is 200 if
+// the item was stored without one, by Set or by a version before v0.3.0, and 0 if there is no item.
+func (c *Cache[T]) OneWithStatus(ctx context.Context) (*T, int, error) {
 	if err := c.validate(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	result, err := c.get(ctx)
-	if err != nil {
-		return nil, err
+	if err != nil || result == nil {
+		return nil, 0, err
 	}
-	if result == nil {
-		return nil, nil
+
+	statusCode, result, err := splitStatus(result)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	model := new(T)
 	if err = json.Unmarshal(result, &model); err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if model == nil { // the JSON is null
+		return nil, 0, nil
 	}
 
-	return model, nil
+	return model, statusCode, nil
 }
 
 // Set save data in cacheDB.
@@ -180,6 +207,19 @@ func (c *Cache[T]) One(ctx context.Context) (*T, error) {
 // data: The data to be saved in the cache.
 // Returns an error.
 func (c *Cache[T]) Set(ctx context.Context, data any) error {
+	return c.SetWithStatus(ctx, data, http.StatusOK)
+}
+
+// SetWithStatus save data in cacheDB with the HTTP status of the response it came from.
+//
+// With status 200, the entry is the same of Set: only the JSON of the data. With any other, the
+// status comes before the JSON, which matters only to who reads the cache database directly.
+//
+// ctx: The context for the cache operation.
+// data: The data to be saved in the cache.
+// statusCode: The status returned by OneWithStatus.
+// Returns an error.
+func (c *Cache[T]) SetWithStatus(ctx context.Context, data any, statusCode int) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
@@ -189,7 +229,34 @@ func (c *Cache[T]) Set(ctx context.Context, data any) error {
 		return err
 	}
 
+	if statusCode != http.StatusOK {
+		if !isValidStatus(statusCode) {
+			return fmt.Errorf("invalid status to store in the cache: %d", statusCode)
+		}
+		jsonData = append(fmt.Appendf(nil, "%s%d\n", statusPrefix, statusCode), jsonData...)
+	}
+
 	return c.set(ctx, jsonData)
+}
+
+// splitStatus separates the status of an entry from its JSON. An entry without status has 200.
+func splitStatus(entry []byte) (statusCode int, jsonData []byte, err error) {
+	rest, found := bytes.CutPrefix(entry, []byte(statusPrefix))
+	if !found {
+		return http.StatusOK, entry, nil
+	}
+
+	status, jsonData, _ := bytes.Cut(rest, []byte("\n"))
+	statusCode, err = strconv.Atoi(string(status))
+	if err != nil || !isValidStatus(statusCode) {
+		return 0, nil, errors.New("cache entry with an invalid status")
+	}
+
+	return statusCode, jsonData, nil
+}
+
+func isValidStatus(statusCode int) bool {
+	return statusCode >= 100 && statusCode <= 599
 }
 
 // Del delete data in cachedDB.
