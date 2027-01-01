@@ -45,7 +45,8 @@ func assertAnswer(t *testing.T, request Request[int, any], expected int, cached 
 	require.NoError(t, response.Error())
 	require.NotNil(t, response.SuccessBody())
 	assert.Equal(t, expected, *response.SuccessBody())
-	assert.Equal(t, cached, response.StatusCode() == http.StatusNotModified)
+	assert.Equal(t, cached, response.FromCache())
+	assert.Equal(t, http.StatusOK, response.StatusCode())
 }
 
 func TestCachePerRequest(t *testing.T) {

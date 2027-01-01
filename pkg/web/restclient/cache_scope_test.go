@@ -91,7 +91,8 @@ func TestScopedCache(t *testing.T) {
 				require.NoError(t, response.Error())
 				require.NotNil(t, response.SuccessBody())
 				assert.Equal(t, call.served, *response.SuccessBody(), "call %d", i)
-				assert.Equal(t, call.cached, response.StatusCode() == http.StatusNotModified, "call %d", i)
+				assert.Equal(t, call.cached, response.FromCache(), "call %d", i)
+				assert.Equal(t, http.StatusOK, response.StatusCode(), "call %d", i)
 			}
 		})
 	}

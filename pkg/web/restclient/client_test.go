@@ -554,6 +554,7 @@ func TestPostWithCache(t *testing.T) {
 		firstResponse := request.Call()
 
 		assert.NotNil(t, firstResponse)
+		assert.False(t, firstResponse.FromCache())
 		assert.EqualValues(t, http.StatusOK, firstResponse.StatusCode())
 		assert.EqualValues(t, userToken, firstResponse.SuccessBody())
 		assert.Nil(t, firstResponse.ErrorBody())
@@ -566,11 +567,12 @@ func TestPostWithCache(t *testing.T) {
 		assert.NotNil(t, cachedToken)
 		assert.EqualValues(t, userToken, cachedToken)
 
-		// Second call, get in cache and return not modified status code
+		// Second call, get in cache and keep the original status code
 		cachedResponse := request.Call()
 
 		assert.NotNil(t, cachedResponse)
-		assert.EqualValues(t, http.StatusNotModified, cachedResponse.StatusCode())
+		assert.True(t, cachedResponse.FromCache())
+		assert.EqualValues(t, http.StatusOK, cachedResponse.StatusCode())
 		assert.EqualValues(t, userToken, cachedResponse.SuccessBody())
 		assert.Nil(t, cachedResponse.ErrorBody())
 		assert.Nil(t, cachedResponse.Error())
