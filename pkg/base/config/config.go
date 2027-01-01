@@ -69,7 +69,7 @@ const (
 	MESSAGING_CLOUD_DEFAULT       string = "CLOUD_DEFAULT"
 	MESSAGING_RABBITMQ            string = "RABBITMQ"
 	SQL_DB_CONNECTION_URI_DEFAULT string = "host=%s port=%s user=%s password=%s dbname=%s application_name='%s' sslmode=%s"
-	VERSION                              = "v0.2.10"
+	VERSION                              = "v0.3.0"
 
 	cacheTimeoutDefault int = 500
 
