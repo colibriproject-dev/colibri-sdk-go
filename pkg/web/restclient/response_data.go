@@ -17,6 +17,9 @@ type ResponseData[T any, E any] interface {
 	IsServerErrorResponse() bool
 	HasError() bool
 	HasSuccess() bool
+
+	// FromCache tells whether the response was found in the cache, without calling the service.
+	FromCache() bool
 }
 
 // newResponseData creates a new ResponseData instance with the provided data.
@@ -46,6 +49,7 @@ type responseData[T any, E any] struct {
 	successBody *T
 	errorBody   *E
 	err         error
+	fromCache   bool
 }
 
 // StatusCode returns the status code of the response.
@@ -141,4 +145,13 @@ func (r *responseData[T, E]) HasError() bool {
 // Returns a boolean.
 func (r *responseData[T, E]) HasSuccess() bool {
 	return r.err == nil && r.errorBody == nil
+}
+
+// FromCache checks if the response was found in the cache, without calling the service.
+//
+// Such a response has the status of the original one, but its headers are nil.
+// No parameters.
+// Returns a boolean.
+func (r *responseData[T, E]) FromCache() bool {
+	return r.fromCache
 }
