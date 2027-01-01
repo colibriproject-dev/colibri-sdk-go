@@ -48,8 +48,8 @@ func TestSourceAnswersWhileTheCacheIsUnavailable(t *testing.T) {
 		return sqlDB.NewCachedQuery(t.Context(), queryCache, "SELECT $1::bigint", value)
 	}
 
-	require.EqualValues(t, http.StatusOK, request.Call().StatusCode())
-	require.EqualValues(t, http.StatusNotModified, request.Call().StatusCode())
+	require.False(t, request.Call().FromCache())
+	require.True(t, request.Call().FromCache())
 
 	proxy.Hang(t)
 	for i := range int64(5) {
@@ -57,6 +57,7 @@ func TestSourceAnswersWhileTheCacheIsUnavailable(t *testing.T) {
 		response := request.Call()
 		require.NoError(t, response.Error())
 		assert.Equal(t, http.StatusOK, response.StatusCode())
+		assert.False(t, response.FromCache())
 		assert.Equal(t, i+2, *response.SuccessBody())
 		t.Logf("call %d: %v", i, time.Since(start))
 

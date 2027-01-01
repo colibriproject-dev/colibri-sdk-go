@@ -75,9 +75,9 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 	// an error only means that the entry cannot be identified: the request goes without cache
 	cache, _ := rc.entryCache()
 	if cache != nil {
-		data, _ := cache.One(contextWithSentIDs(rc.Ctx, rc.Headers))
+		data, statusCode, _ := cache.OneWithStatus(contextWithSentIDs(rc.Ctx, rc.Headers))
 		if data != nil {
-			return newResponseData[T, E](http.StatusNotModified, nil, data, nil, nil)
+			return &responseData[T, E]{statusCode: statusCode, successBody: data, fromCache: true}
 		}
 	}
 
@@ -87,7 +87,7 @@ func (rc Request[T, E]) Call() (response ResponseData[T, E]) {
 		response, retryable = rc.execute()
 		if response.HasSuccess() {
 			if cache != nil {
-				cache.Set(contextWithSentIDs(rc.Ctx, rc.Headers), response.SuccessBody())
+				cache.SetWithStatus(contextWithSentIDs(rc.Ctx, rc.Headers), response.SuccessBody(), response.StatusCode())
 			}
 			break
 		}
