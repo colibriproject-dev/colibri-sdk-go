@@ -26,14 +26,16 @@ const banner = `
 // It loads the configuration, prints the banner and application name, and initializes
 // the validator, observer, monitoring, and cloud services.
 func InitializeApp() {
-	if err := config.Load(); err != nil {
+	err := config.Load()
+	// after Load, which sets what the log depends on, and before Fatal, which needs the log
+	logging.Initialize()
+	if err != nil {
 		logging.Fatal(context.Background()).Err(err).Msgf("an error on try load config")
 	}
 
 	printBanner()
 	printApplicationName()
 
-	logging.Initialize()
 	validator.Initialize()
 	observer.Initialize()
 	monitoring.Initialize()
