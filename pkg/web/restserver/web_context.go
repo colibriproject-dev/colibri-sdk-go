@@ -21,9 +21,12 @@ type WebContext interface {
 	// AuthenticationContext returns a pointer of authentication context if exists
 	AuthenticationContext() *security.AuthenticationContext
 
-	//RequestHeader returns a slice of http request header for a key
+	// RequestHeader returns a slice with the value of the http request header for a key.
+	// When the header is repeated, it is the first value that is not empty.
 	RequestHeader(key string) []string
-	// RequestHeaders returns a slice of http request header by key
+	// RequestHeaders returns the values of every http request header by key, split by semicolon.
+	// The values of a repeated header are kept in the order received, so the first one is the
+	// value RequestHeader returns.
 	RequestHeaders() map[string][]string
 	// PathParam returns a url path param for a key
 	PathParam(key string) string
